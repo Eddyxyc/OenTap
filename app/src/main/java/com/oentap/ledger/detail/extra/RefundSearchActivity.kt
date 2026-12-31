@@ -44,6 +44,14 @@ class RefundSearchActivity : GlassViewActivity() {
 
     override fun initView(savedInstanceState: Bundle?) {
         pageTitle = "查找退款原单"
+        val target = when (detailType) {
+            DetailEntity.TYPE_SPEEDING -> "选择原支出"
+            DetailEntity.TYPE_INCOME -> "选择原收入"
+            else -> "选择原账单"
+        }
+        pageSubtitle = params?.amount?.takeIf { it > 0 }?.let {
+            "$target · 本次退款 ${AmountUtils.grouped(it)}"
+        } ?: target
         query = savedInstanceState?.getString(STATE_QUERY).orEmpty()
         binding.mainList.layoutManager = LinearLayoutManager(this)
         binding.mainList.adapter = adapter
@@ -54,6 +62,11 @@ class RefundSearchActivity : GlassViewActivity() {
                 search(SEARCH_DELAY)
             }, onSubmit = { search() })
         }
+        search()
+    }
+
+    override fun onRestart() {
+        super.onRestart()
         search()
     }
 
@@ -68,12 +81,17 @@ class RefundSearchActivity : GlassViewActivity() {
         searchJob = lifecycleScope.launch {
             delay(wait)
             val book = params?.bookId?.takeIf { it > 0L } ?: ExtraDb.bookId(this@RefundSearchActivity, db)
+            val currency = ExtraDb.bookCurrency(db, book)
             val all = db.detailDao().listAlive(book)
             val type = detailType
             val groups = withContext(Dispatchers.Default) {
                 val tokens = keyword.split(" ").filter { it.isNotEmpty() }
                 val items = all.filter {
-                    !it.isPre && (type == DETAIL_TYPE_ALL || it.detailType == type) && matchesKeyword(it, tokens)
+                    !it.isPre && it.detailType in DetailEntity.TYPE_SPEEDING..DetailEntity.TYPE_INCOME &&
+                        (type == DETAIL_TYPE_ALL || it.detailType == type) &&
+                        it.from != DetailEntity.FROM_REFUND &&
+                        ExtraDetail.baseAmount(it, currency) - ExtraDetail.baseRefund(it, currency) > 0.005 &&
+                        matchesKeyword(it, tokens)
                 }
                 DetailGrouping.build(items, DetailGrouping.SORT_DATE_DESC)
             }

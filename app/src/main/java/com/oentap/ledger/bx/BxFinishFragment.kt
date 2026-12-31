@@ -5,11 +5,10 @@ import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.LinearLayoutManager
 import com.oentap.ledger.R
 import com.oentap.ledger.core.base.XxFragment
 import com.oentap.ledger.data.entity.DetailEntity
-import com.oentap.ledger.databinding.BxFinishFragmentBinding
+import com.oentap.ledger.databinding.SettlementListFragmentBinding
 import com.oentap.ledger.detail.DetailActions
 import com.oentap.ledger.detail.search.SearchActivity
 import com.oentap.ledger.extra.DetailFilter
@@ -18,18 +17,17 @@ import kotlinx.coroutines.launch
 /**
  * 已报销列表（原版 com.cxincx.xxjz.setting.bx.BxFinishFragment）。
  *
- * 布局：res/layout/bx_finish_fragment.xml（按月分组的已报销支出明细，无勾选）
  * - 点击明细进入「记一笔」编辑（原版 setting/bx/f.java:39-59 → DetailCreateStarter.startToEdit）
- * - 长按：改为待报销 / 删除（对应原版 bx_finish_tip_* 文案）
+ * - 长按明细打开批量操作与明细菜单
  */
-class BxFinishFragment : XxFragment<BxFinishFragmentBinding>() {
+class BxFinishFragment : XxFragment<SettlementListFragmentBinding>() {
 
     private lateinit var adapter: BxListAdapter
     private lateinit var repository: BxRepository
     private var bookId: Long = 0L
 
-    override fun inflateBinding(inflater: LayoutInflater, container: ViewGroup?): BxFinishFragmentBinding =
-        BxFinishFragmentBinding.inflate(inflater, container, false)
+    override fun inflateBinding(inflater: LayoutInflater, container: ViewGroup?): SettlementListFragmentBinding =
+        SettlementListFragmentBinding.inflate(inflater, container, false)
 
     override fun initView(savedInstanceState: Bundle?) {
         bookId = arguments?.getLong(ARG_BOOK_ID) ?: 0L
@@ -41,15 +39,9 @@ class BxFinishFragment : XxFragment<BxFinishFragmentBinding>() {
             onItemClick = { detail ->
                 com.oentap.ledger.main.entry.DetailCreateActivity.startEdit(requireContext(), detail.id)
             },
-            onItemLongClick = { detail -> showItemMenu(detail) }
+            onItemLongClick = ::showItemMenu
         )
-        binding.rvList.layoutManager = LinearLayoutManager(requireContext())
-        binding.rvList.adapter = adapter
-        binding.rvList.itemAnimator = null
-        binding.rvList.setEmptyView(binding.emptyView)
-        // 原版 setting/bx/BxFinishFragment.java:95 `u2.b.b(10dp, rvList)`：列表底部补导航栏内边距
-        com.oentap.ledger.core.util.InsetsUtils.setNavigationBarPadding(binding.rvList)
-        // 原版 BxFragment 从 Activity 的 mFilterModel 取筛选条件，条件变化后重查
+        adapter.attach(binding, R.string.bx_finish_empty)
         (activity as? BxActivity)?.filterLive?.observe(viewLifecycleOwner) { reload() }
     }
 
@@ -59,7 +51,7 @@ class BxFinishFragment : XxFragment<BxFinishFragmentBinding>() {
     }
 
     private fun reload() {
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             if (bookId <= 0L) bookId = repository.resolveBookId()
             val raw = repository.bxList(bookId, DetailEntity.BX_FINISH)
             val list = (activity as? BxActivity)?.filterLive?.value?.filter(raw) ?: raw

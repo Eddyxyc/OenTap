@@ -3,171 +3,189 @@ package com.oentap.ledger.detail.extra
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.view.Gravity
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
+import android.widget.ImageView
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
-import com.google.android.material.button.MaterialButton
+import androidx.room.withTransaction
 import com.oentap.ledger.R
-import com.oentap.ledger.core.base.GlassViewActivity
-import com.oentap.ledger.core.util.AccountIconBinder
-import com.oentap.ledger.core.util.CategoryIcon
-import com.oentap.ledger.core.util.UiUtils
+import com.oentap.ledger.account.AccountRepository
+import com.oentap.ledger.appwidget.AppWidgetRefresher
+import com.oentap.ledger.core.util.AmountUtils
+import com.oentap.ledger.core.util.CategoryIconBinder
 import com.oentap.ledger.data.AppDatabase
 import com.oentap.ledger.data.entity.AccountEntity
 import com.oentap.ledger.data.entity.DetailEntity
 import com.oentap.ledger.data.entity.DetailLinkEntity
 import com.oentap.ledger.data.entity.SubCategoryEntity
-import com.oentap.ledger.data.repo.LedgerRepository
-import com.oentap.ledger.databinding.DetailSplitActivityBinding
-import com.oentap.ledger.databinding.DetailSplitListItemBinding
+import com.oentap.ledger.data.repo.bookIdMatches
 import com.oentap.ledger.detail.DetailFormat
+import com.oentap.ledger.ui.AmountLabel
+import com.oentap.ledger.ui.FormButtons
+import com.oentap.ledger.ui.GlassPage
+import com.oentap.ledger.ui.GlassPageLayout
+import com.oentap.ledger.ui.LedgerNotice
+import com.oentap.ledger.ui.SettlementMetric
+import com.oentap.ledger.ui.SettlementRow
+import com.oentap.ledger.ui.pickSettlementAccount
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/**
- * 拆分明细（原版 detail/DetailSplitActivity，Manifest label=detail_split「拆分」）。
- *
- * 布局：res/layout/detail_split_activity.xml（列表 + 底部取消/保存），条目 detail_split_list_item.xml。
- *
- * 把一笔明细按金额拆成多笔（每笔可改类别 / 账户 / 金额 / 备注），保存时：
- * 1. 要求至少 2 笔（detail_split_error_num）；
- * 2. 合计与原金额不一致时二次确认（detail_split_error_amount）；
- * 3. 每笔 clone 原明细后写库，原明细逻辑删除，并用 DetailLinkEntity（名称「交易拆分」）串联；
- * 4. 重算涉及账户的余额。
- */
-class DetailSplitActivity : GlassViewActivity() {
-
-    private lateinit var binding: DetailSplitActivityBinding
-    private lateinit var db: AppDatabase
-    private lateinit var adapter: SplitAdapter
-
-    private var rates: CurrencySnapshot = CurrencySnapshot(0, emptyMap(), emptyMap(), emptyMap(), emptyMap())
-    private var detail: DetailEntity? = null
+/** 按原单币种分配金额，保存时将拆出的明细归入同一关联组。 */
+class DetailSplitActivity : GlassPage() {
+    private val db by lazy { AppDatabase.get(this) }
+    private lateinit var rates: CurrencySnapshot
+    private var detail by mutableStateOf<DetailEntity?>(null)
     private var accounts: List<AccountEntity> = emptyList()
     private var subCategories: List<SubCategoryEntity> = emptyList()
     private var categories: Map<Long, String> = emptyMap()
+    private var oldAmount = 0.0
+    private var refunded = 0.0
+    private val splits = mutableStateListOf<SplitItem>()
+    private var saving by mutableStateOf(false)
 
-    /** 原金额（明细币种）。 */
-    private var oldAmount: Double = 0.0
-    private var loaded: Boolean = false
-
-    private val splits = ArrayList<SplitItem>()
-
-    override fun initContentView() {
-        binding = DetailSplitActivityBinding.inflate(layoutInflater)
-        setContentView(binding.root)
-    }
-
-    override fun initView(savedInstanceState: Bundle?) {
-        db = AppDatabase.get(this)
-        setActionBarTitle(getString(R.string.detail_split))
-
-        adapter = SplitAdapter(
-            onRemove = { position -> removeSplit(position) },
-            onPickType = { position -> pickType(position) },
-            onPickAccount = { position -> pickAccount(position) },
-            onPickAmount = { position -> pickAmount(position) },
-            onPickRemark = { position -> pickRemark(position) }
-        )
-        binding.rvList.layoutManager = LinearLayoutManager(this)
-        // 原版 o1.a.f(context, 2dp)：条目上下各留 2dp（统一补齐）
-        binding.rvList.addItemDecoration(
-            com.oentap.ledger.core.util.ListSpacing(com.oentap.ledger.core.util.UiUtils.dp(this, 2f))
-        )
-        (binding.rvList.itemAnimator as? androidx.recyclerview.widget.SimpleItemAnimator)
-            ?.supportsChangeAnimations = false
-        binding.rvList.addFooterView(createFootButton())
-        binding.rvList.adapter = adapter
-        binding.btnCancel.setOnClickListener { finish() }
-        binding.btnSave.setOnClickListener { save() }
-
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
         lifecycleScope.launch { loadData() }
     }
 
-    /** 「添加拆分明细」底部按钮（原版 detail_splti_list_foot 布局，这里用代码构造避免新增布局）。 */
-    private fun createFootButton(): View {
-        val button = MaterialButton(this)
-        button.setText(R.string.detail_split_add)
-        button.gravity = Gravity.CENTER
-        val margin = UiUtils.dp(this, 16f)
-        val params = RecyclerView.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-        params.setMargins(margin, margin, margin, margin)
-        button.layoutParams = params
-        button.setOnClickListener {
-            if (!loaded) return@setOnClickListener
-            splits.add(createSplit())
-            refresh()
-        }
-        return button
-    }
-
-    // ---------------- 数据 ----------------
-
     private suspend fun loadData() {
-        val bookId = ExtraDb.bookId(this, db)
-        rates = CurrencySnapshot.load(db, ExtraDb.bookCurrency(db, bookId))
-        accounts = ExtraDb.accounts(db)
-        categories = ExtraDb.categories(db).associate { it.id to it.name }
         val id = intent.getLongExtra(EXTRA_DETAIL_ID, 0L)
-        val entity = if (id > 0L) db.detailDao().findById(id) else null
-        if (entity == null) {
+        val entity = db.detailDao().findById(id)
+        if (entity == null || entity.isDelete) {
             ExtraUi.toast(this, R.string.cycle_error)
             finish()
             return
         }
+        val bookId = entity.bookId.takeIf { it > 0L } ?: ExtraDb.bookId(this, db)
+        rates = CurrencySnapshot.load(db, ExtraDb.bookCurrency(db, bookId))
+        accounts = AccountRepository(db).accountsForBook(bookId)
+        categories = ExtraDb.categories(db).filter { bookIdMatches(it.bookId, bookId) }.associate { it.id to it.name }
+        subCategories = ExtraDb.subCategories(db).filter {
+            it.detailType == entity.detailType && bookIdMatches(it.bookId, bookId)
+        }
+        refunded = ExtraDetail.baseRefund(entity, rates.bookCurrency)
+        oldAmount = ExtraDetail.remaining(entity, rates.bookCurrency)
+        splits.add(createSplit(entity))
         detail = entity
-        subCategories = ExtraDb.subCategories(db).filter { it.detailType == entity.detailType }
-        oldAmount = ExtraRounding.round(
-            ExtraDetail.baseAmount(entity, rates.bookCurrency) -
-                ExtraDetail.baseRefund(entity, rates.bookCurrency)
-        )
-        splits.clear()
-        splits.add(createSplit())
-        loaded = true
-        refresh()
     }
 
-    /** 新建一条拆分明细（默认沿用原明细的类别/账户/备注，金额为剩余可拆）。 */
-    private fun createSplit(): SplitItem {
-        val source = detail
-        val remaining = ExtraRounding.round(oldAmount - sumAmount())
-        val account = accounts.firstOrNull { it.id == source?.accountId }
-        return SplitItem(
-            categoryId = source?.typeId ?: 0L,
-            itemTypeId = source?.itemTypeId ?: 0L,
-            typeName = source?.typeName,
-            itemTypeName = source?.itemTypeName,
-            icon = subCategories.firstOrNull { it.id == source?.itemTypeId }?.icon,
-            accountId = account?.id ?: 0L,
-            accountName = account?.name,
-            amount = if (remaining > 0.0) remaining else 0.0,
-            remark = source?.remark
-        )
-    }
+    private fun createSplit(source: DetailEntity): SplitItem = SplitItem(
+        categoryId = source.typeId,
+        itemTypeId = source.itemTypeId,
+        typeName = source.typeName,
+        itemTypeName = source.itemTypeName,
+        icon = subCategories.firstOrNull { it.id == source.itemTypeId }?.icon,
+        accountId = accounts.firstOrNull { it.id == source.accountId }?.id ?: 0L,
+        amount = ExtraRounding.round(oldAmount - sumAmount()).coerceAtLeast(0.0),
+        remark = source.remark
+    )
 
     private fun sumAmount(): Double = ExtraRounding.round(splits.sumOf { it.amount })
 
-    private fun refresh() {
-        adapter.submit(splits, detail?.detailType ?: DetailEntity.TYPE_SPEEDING, accounts)
-        setActionBarSubtitle(getString(R.string.detail_split_info, amountText(oldAmount), splits.size))
+    private fun amountText(value: Double): String =
+        AmountUtils.withCurrency(ExtraRounding.plain(value), rates.code(detail?.currency ?: 0))
+
+    @Composable
+    override fun Content() {
+        val source = detail
+        val state = rememberLazyListState()
+        val entries = splits.toList()
+        GlassPageLayout(getString(R.string.detail_split_label), actions = {
+            if (source != null && !saving) GlassIconButton(onClick = {
+                splits.add(createSplit(source))
+                state.requestScrollToItem(if (refunded > 0) splits.size else splits.lastIndex)
+            }) {
+                Icon(painterResource(R.drawable.ot_add), getString(R.string.detail_split_add),
+                    Modifier.size(24.dp), tint = MiuixTheme.colorScheme.onSurface)
+            }
+        }, bottomBar = {
+            if (source != null) FormButtons(if (saving) "正在保存…" else "保存拆分", secondaryButton = {
+                TextButton(getString(R.string.action_cancel), modifier = Modifier.weight(1f), enabled = !saving,
+                    onClick = { finish() })
+            }, save = ::save)
+        }) { padding, behavior, _ ->
+            if (source == null) return@GlassPageLayout
+            Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp)) {
+                SplitSummary()
+                LazyColumn(state = state, modifier = Modifier.fillMaxSize().nestedScroll(behavior.nestedScrollConnection),
+                    contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (refunded > 0) item {
+                        LedgerNotice("按退款后的金额拆分，原退款 ${amountText(refunded)} 保留在第一笔明细中。")
+                    }
+                    itemsIndexed(entries) { index, entry -> SplitCard(index, entry, source.detailType) }
+                }
+            }
+        }
     }
 
-    private fun amountText(value: Double): String =
-        com.oentap.ledger.core.util.AmountUtils.withCurrency(
-            ExtraRounding.plain(value), rates.code(detail?.currency ?: 0)
-        )
+    @Composable
+    private fun SplitSummary() {
+        val total = sumAmount()
+        val remaining = ExtraRounding.round(oldAmount - total)
+        val colors = MiuixTheme.colorScheme
+        Card(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+            Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SettlementMetric(if (refunded > 0) "可拆分" else "原金额", amountText(oldAmount), colors.onSurface)
+                SettlementMetric("已分配 · ${splits.size} 笔", amountText(total), colors.primary)
+                SettlementMetric(if (remaining < 0) "超出" else "待分配", amountText(kotlin.math.abs(remaining)),
+                    if (remaining < 0) colors.error else colors.onSurface)
+            }
+        }
+    }
 
-    // ---------------- 条目编辑 ----------------
-
-    private fun removeSplit(position: Int) {
-        if (position < 0 || position >= splits.size) return
-        splits.removeAt(position)
-        refresh()
+    @Composable
+    private fun SplitCard(index: Int, item: SplitItem, type: Int) {
+        val colors = MiuixTheme.colorScheme
+        val name = item.itemTypeName ?: item.typeName ?: getString(R.string.new_detail_no_type)
+        val account = accounts.firstOrNull { it.id == item.accountId }
+        Card(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1.2f).clickable(enabled = !saving, role = Role.Button, onClickLabel = "选择类别") {
+                    pickType(index)
+                }.padding(start = 16.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AndroidView(factory = { ImageView(it) }, update = { CategoryIconBinder.bindEntryIcon(it, item.icon, name) },
+                        modifier = Modifier.size(36.dp))
+                    Text(name, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 17.sp)
+                    Icon(painterResource(R.drawable.ot_down), null, Modifier.size(16.dp), tint = colors.onSurfaceVariantSummary)
+                }
+                val amountColor = Color(DetailFormat.amountColor(this@DetailSplitActivity, type, 0, false))
+                AmountLabel(amountText(item.amount), Modifier.weight(1f)
+                    .clickable(enabled = !saving, role = Role.Button, onClickLabel = "修改金额") { pickAmount(index) }
+                    .padding(horizontal = 4.dp, vertical = 14.dp), 22.sp, amountColor, TextAlign.End)
+                Icon(painterResource(R.drawable.ot_trash), "移除第 " + (index + 1) + " 笔",
+                    Modifier.size(48.dp).clickable(enabled = !saving, role = Role.Button) {
+                        if (splits.getOrNull(index) === item) splits.removeAt(index)
+                    }
+                        .padding(14.dp), tint = colors.error)
+            }
+            SettlementRow(getString(R.string.menu_account), account?.name ?: getString(R.string.new_detail_tip_account_error),
+                { pickAccount(index) }, account = account)
+            SettlementRow(getString(R.string.auto_widget_remark), item.remark?.takeIf { it.isNotBlank() } ?: "添加备注",
+                { pickRemark(index) }, icon = R.drawable.ot_edit)
+        }
     }
 
     private fun pickType(position: Int) {
@@ -178,55 +196,41 @@ class DetailSplitActivity : GlassViewActivity() {
         }
         val labels = subCategories.map { sub ->
             val parent = categories[sub.categoryId].orEmpty()
-            (if (parent.isEmpty()) sub.name else parent + "/" + sub.name) as CharSequence
+            if (parent.isEmpty()) sub.name else parent + "/" + sub.name
         }
         val checked = subCategories.indexOfFirst { it.id == item.itemTypeId }
-        ExtraUi.singleChoice(
-            this, getString(R.string.budget_create_type), labels, checked
-        ) { which ->
+        ExtraUi.singleChoice(this, getString(R.string.budget_create_type), labels, checked) { which ->
             val sub = subCategories[which]
-            item.itemTypeId = sub.id
-            item.categoryId = sub.categoryId
-            item.itemTypeName = sub.name
-            item.typeName = categories[sub.categoryId]
-            item.icon = sub.icon
-            refresh()
+            splits[position] = item.copy(itemTypeId = sub.id, categoryId = sub.categoryId,
+                itemTypeName = sub.name, typeName = categories[sub.categoryId], icon = sub.icon)
         }
     }
 
     private fun pickAccount(position: Int) {
+        if (saving) return
         val item = splits.getOrNull(position) ?: return
-        ExtraUi.pickAccount(
-            this, accounts, item.accountId, getString(R.string.menu_account)
-        ) { account ->
-            item.accountId = account.id
-            item.accountName = account.name
-            refresh()
+        pickSettlementAccount(accounts, item.accountId) { account ->
+            splits[position] = item.copy(accountId = account.id)
         }
     }
 
     private fun pickAmount(position: Int) {
         val item = splits.getOrNull(position) ?: return
-        ExtraUi.inputAmount(
-            this, getString(R.string.budget_create_amount), item.amount, allowZero = true
-        ) { value ->
-            item.amount = value
-            refresh()
+        ExtraUi.inputAmount(this, "拆分金额", item.amount, allowZero = true) { value ->
+            splits[position] = item.copy(amount = value)
         }
     }
 
     private fun pickRemark(position: Int) {
+        if (saving) return
         val item = splits.getOrNull(position) ?: return
-        ExtraUi.inputText(this, getString(R.string.new_detail_remark), item.remark) { value ->
-            item.remark = value
-            refresh()
+        ExtraUi.inputText(this, getString(R.string.auto_widget_remark), item.remark) { value ->
+            splits[position] = item.copy(remark = value)
         }
     }
 
-    // ---------------- 保存 ----------------
-
     private fun save() {
-        if (!loaded) return
+        if (detail == null || saving) return
         if (splits.size < 2) {
             ExtraUi.toast(this, R.string.detail_split_error_num)
             return
@@ -251,127 +255,97 @@ class DetailSplitActivity : GlassViewActivity() {
 
     private fun doSave() {
         val source = detail ?: return
+        if (saving) return
+        saving = true
+        val entries = splits.toList()
         lifecycleScope.launch {
             try {
-                val linkId = ensureLink(source)
-                val touched = LinkedHashSet<Long>()
-                touched.add(source.accountId)
-                val repository = LedgerRepository(db)
-                splits.forEachIndexed { index, item ->
-                    val target = ExtraDetail.clone(source)
-                    target.id = 0L
-                    target.time = source.time
-                    target.accountId = item.accountId
-                    target.typeId = item.categoryId
-                    target.itemTypeId = item.itemTypeId
-                    target.typeName = item.typeName
-                    target.itemTypeName = item.itemTypeName
-                    target.linkId = linkId
-                    target.remark = item.remark
-                    target.from = source.from
-                    target.refundAmount = 0.0
-                    target.refundCurrencyAmount = 0.0
-                    target.refundList = null
-                    target.refundAccountId = 0L
-                    target.isDelete = false
-                    target.lastUpdateTime = System.currentTimeMillis()
-                    if (index > 0) target.preferentialAmount = 0.0
-                    ExtraDetail.setCurrencyAmount(target, item.amount, source.currency, rates)
-                    val account = accounts.firstOrNull { it.id == item.accountId }
-                    if (account != null) {
-                        ExtraDetail.applyAccountAmount(target, account.currency, rates)
-                    } else {
-                        target.accountAmount = target.amount
+                db.withTransaction {
+                    val current = db.detailDao().findById(source.id)
+                    check(current != null && !current.isDelete && current.lastUpdateTime == source.lastUpdateTime) {
+                        getString(R.string.cycle_error)
                     }
-                    ExtraDb.fillNames(db, target)
-                    repository.save(target)
-                    touched.add(item.accountId)
+                    val linkId = ensureLink(source)
+                    val touched = LinkedHashSet<Long>()
+                    touched.add(source.accountId)
+                    entries.forEachIndexed { index, item ->
+                        val target = ExtraDetail.clone(source)
+                        target.id = 0L
+                        target.time = source.time
+                        target.accountId = item.accountId
+                        target.typeId = item.categoryId
+                        target.itemTypeId = item.itemTypeId
+                        target.typeName = item.typeName
+                        target.itemTypeName = item.itemTypeName
+                        target.linkId = linkId
+                        target.remark = item.remark
+                        target.from = source.from
+                        target.isDelete = false
+                        target.lastUpdateTime = System.currentTimeMillis()
+                        // 输入的是净额。第一笔还原含退款的原额，并接回已有退款流水，避免余额再抵扣一次。
+                        val carryRefund = index == 0 && refunded > 0
+                        if (carryRefund) {
+                            target.refundAmount = source.refundAmount
+                            target.refundCurrencyAmount = refunded
+                            target.refundList = source.refundList
+                            target.refundAccountId = source.refundAccountId
+                        }
+                        if (index > 0) {
+                            target.preferentialAmount = 0.0
+                            target.bxAmount = 0.0
+                            target.bxCurrencyAmount = 0.0
+                        }
+                        val gross = if (carryRefund) item.amount + refunded else item.amount
+                        ExtraDetail.setCurrencyAmount(target, gross, source.currency, rates)
+                        val account = accounts.firstOrNull { it.id == item.accountId }
+                        if (account != null) {
+                            ExtraDetail.applyAccountAmount(target, account.currency, rates)
+                        } else {
+                            target.accountAmount = target.amount
+                        }
+                        ExtraDb.fillNames(db, target)
+                        val newId = db.detailDao().insert(target)
+                        if (carryRefund) {
+                            db.detailDao().listRefundChildren(source.id, includeDiff = true).forEach { child ->
+                                db.detailDao().update(child.copy(cycleId = newId, lastUpdateTime = target.lastUpdateTime))
+                            }
+                        }
+                        touched.add(item.accountId)
+                    }
+                    db.detailDao().softDelete(source.id, System.currentTimeMillis())
+                    ExtraDb.recompute(db, touched)
                 }
-                repository.delete(source.id)
-                ExtraDb.recompute(db, touched)
+                AppWidgetRefresher.refresh()
                 finish()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
+                saving = false
                 ExtraUi.toast(this@DetailSplitActivity, e.message)
             }
         }
     }
 
-    /** 复用已有「交易拆分」关联组，否则新建。 */
     private suspend fun ensureLink(source: DetailEntity): Long {
-        val existing = if (source.linkId > 0L) db.detailLinkDao().find(source.linkId) else null
-        if (existing != null) return existing.id
-        val id = db.detailLinkDao().insert(DetailLinkEntity(name = LINK_SPLIT))
-        return id
+        if (source.linkId > 0L && db.detailLinkDao().find(source.linkId) != null) return source.linkId
+        return db.detailLinkDao().insert(DetailLinkEntity(name = LINK_SPLIT))
     }
-
-    // ---------------- 模型 ----------------
 
     private data class SplitItem(
-        var categoryId: Long = 0L,
-        var itemTypeId: Long = 0L,
-        var typeName: String? = null,
-        var itemTypeName: String? = null,
-        var icon: String? = null,
-        var accountId: Long = 0L,
-        var accountName: String? = null,
-        var amount: Double = 0.0,
-        var remark: String? = null
+        val categoryId: Long,
+        val itemTypeId: Long,
+        val typeName: String?,
+        val itemTypeName: String?,
+        val icon: String?,
+        val accountId: Long,
+        val amount: Double,
+        val remark: String?
     )
-
-    private class SplitAdapter(
-        private val onRemove: (Int) -> Unit,
-        private val onPickType: (Int) -> Unit,
-        private val onPickAccount: (Int) -> Unit,
-        private val onPickAmount: (Int) -> Unit,
-        private val onPickRemark: (Int) -> Unit
-    ) : RecyclerView.Adapter<SplitAdapter.Holder>() {
-
-        private val items = ArrayList<SplitItem>()
-        private var detailType: Int = DetailEntity.TYPE_SPEEDING
-        private var accounts: Map<Long, AccountEntity> = emptyMap()
-
-        fun submit(list: List<SplitItem>, detailType: Int, accounts: List<AccountEntity>) {
-            items.clear()
-            items.addAll(list)
-            this.detailType = detailType
-            this.accounts = accounts.associateBy { it.id }
-            notifyDataSetChanged()
-        }
-
-        override fun getItemCount(): Int = items.size
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder =
-            Holder(
-                DetailSplitListItemBinding.inflate(LayoutInflater.from(parent.context), parent, false)
-            )
-
-        override fun onBindViewHolder(holder: Holder, position: Int) {
-            val item = items[position]
-            val binding = holder.binding
-            val context = binding.root.context
-            binding.tvTypeName.text = item.itemTypeName
-                ?: context.getString(R.string.new_detail_no_type)
-            binding.imgIcon.setImageResource(CategoryIcon.ofSubItem(item.icon ?: item.itemTypeName))
-            binding.tvAccount.text = item.accountName
-                ?: context.getString(R.string.new_detail_tip_account_error)
-            AccountIconBinder.bind(binding.imgAccount, accounts[item.accountId])
-            binding.tvAmount.text = ExtraRounding.plain(item.amount)
-            binding.tvAmount.setTextColor(DetailFormat.amountColor(context, detailType, 0, false))
-            binding.tvRemark.text = item.remark.orEmpty()
-            binding.layoutRemove.setOnClickListener { onRemove(holder.bindingAdapterPosition) }
-            binding.layoutType.setOnClickListener { onPickType(holder.bindingAdapterPosition) }
-            binding.layoutAccount.setOnClickListener { onPickAccount(holder.bindingAdapterPosition) }
-            binding.layoutAmount.setOnClickListener { onPickAmount(holder.bindingAdapterPosition) }
-            binding.tvRemark.setOnClickListener { onPickRemark(holder.bindingAdapterPosition) }
-        }
-
-        class Holder(val binding: DetailSplitListItemBinding) : RecyclerView.ViewHolder(binding.root)
-    }
 
     companion object {
 
         private const val EXTRA_DETAIL_ID = "init"
-        private const val LINK_SPLIT = "交易拆分"
+        internal const val LINK_SPLIT = "交易拆分"
 
         /** 原版 DetailSplitActivity.start(context, detailId)。 */
         fun start(context: Context, detailId: Long) {

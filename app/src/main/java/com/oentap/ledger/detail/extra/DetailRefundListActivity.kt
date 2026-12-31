@@ -4,294 +4,259 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
+import android.widget.ImageView
+import androidx.activity.compose.BackHandler
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
+import androidx.room.withTransaction
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.oentap.ledger.R
-import com.oentap.ledger.core.base.GlassViewActivity
+import com.oentap.ledger.appwidget.AppWidgetRefresher
+import com.oentap.ledger.core.Settings
+import com.oentap.ledger.core.util.AccountIconBinder
 import com.oentap.ledger.core.util.AmountUtils
 import com.oentap.ledger.data.AppDatabase
+import com.oentap.ledger.data.entity.AccountEntity
 import com.oentap.ledger.data.entity.DetailEntity
-import com.oentap.ledger.databinding.DetailRefundItemBinding
-import com.oentap.ledger.databinding.DetailRefundListActivityBinding
 import com.oentap.ledger.detail.DetailFormat
+import com.oentap.ledger.ui.AmountLabel
+import com.oentap.ledger.ui.GlassPage
+import com.oentap.ledger.ui.LedgerAddButton
+import com.oentap.ledger.ui.SettlementMetric
+import com.oentap.ledger.widget.EmptyView
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/**
- * 退款记录列表（原版 detail/DetailRefundListActivity，Manifest label=detail_refund_list「退款记录」）。
- *
- * 布局：res/layout/detail_refund_list_activity.xml（RecyclerView + FAB），条目 detail_refund_item.xml。
- *
- * - 标题副标题：无退款 / 已退款 X / 已全额退款 X；
- * - FAB 新增退款，点条目编辑，长按删除；
- * - [saveDb] = true 时每次变更立即写库（主明细 refundAmount + 退款子明细）并重算余额；
- * - 返回时把最新的退款列表回传给调用方（[EXTRA_RESULT]）。
- */
-class DetailRefundListActivity : GlassViewActivity() {
-
-    private lateinit var binding: DetailRefundListActivityBinding
-    private lateinit var db: AppDatabase
-    private lateinit var adapter: RefundAdapter
-
-    private var rates: CurrencySnapshot = CurrencySnapshot(0, emptyMap(), emptyMap(), emptyMap(), emptyMap())
-    private var type: Int = DetailEntity.TYPE_SPEEDING
-    private var saveDb: Boolean = false
-    private var detailId: Long = -1L
-    private var accountId: Long = 0L
-    private var currency: Int = 0
-    private var maxAmount: Double = 0.0
-    private var params: RefundParams? = null
-
-    private val records = ArrayList<RefundRecord>()
-    private var editPosition: Int = -1
-
-    private val income: Boolean get() = type == DetailEntity.TYPE_INCOME
-
-    private val sum: Double get() = ExtraRounding.round(records.sumOf { it.amount })
-
-    override fun initContentView() {
-        binding = DetailRefundListActivityBinding.inflate(layoutInflater)
-        setContentView(binding.root)
-    }
-
-    override fun initView(savedInstanceState: Bundle?) {
-        db = AppDatabase.get(this)
-        setActionBarTitle(getString(R.string.detail_refund_list))
-
-        type = intent.getIntExtra(EXTRA_TYPE, DetailEntity.TYPE_SPEEDING)
-        saveDb = intent.getBooleanExtra(EXTRA_SAVE_DB, false)
-        detailId = intent.getLongExtra(EXTRA_DETAIL_ID, -1L)
-        accountId = intent.getLongExtra(EXTRA_ACCOUNT_ID, 0L)
-        currency = intent.getIntExtra(EXTRA_CURRENCY, 0)
-        maxAmount = intent.getDoubleExtra(EXTRA_MAX, 0.0)
-        params = RefundParamsCodec.read(intent)
-        records.clear()
-        records.addAll(RefundCodec.listFromJson(intent.getStringExtra(EXTRA_RECORDS)))
-
-        adapter = RefundAdapter(
-            onItemClick = { position -> openEditor(position) },
-            onItemLongClick = { position -> confirmRemove(position) }
-        )
-        binding.rvList.layoutManager = LinearLayoutManager(this)
-        // 原版 o1.a.f(context, 2dp)：条目上下各留 2dp（统一补齐）
-        binding.rvList.addItemDecoration(
-            com.oentap.ledger.core.util.ListSpacing(com.oentap.ledger.core.util.UiUtils.dp(this, 2f))
-        )
-        binding.rvList.adapter = adapter
-        binding.fab.setOnClickListener { addRecord() }
-
-        lifecycleScope.launch { loadData() }
-    }
-
-    override fun onBackPressedCompat(): Boolean {
-        val data = Intent()
-        data.putExtra(EXTRA_RESULT, RefundCodec.listToJson(records))
-        setResult(Activity.RESULT_OK, data)
-        return false
-    }
-
-    // ---------------- 数据 ----------------
-
-    private suspend fun loadData() {
-        val bookId = ExtraDb.bookId(this, db)
-        val bookCurrency = ExtraDb.bookCurrency(db, bookId)
-        rates = CurrencySnapshot.load(db, bookCurrency)
-        if (saveDb && detailId > 0L) {
-            val main = db.detailDao().findById(detailId)
-            if (main != null) {
-                currency = main.currency
-                accountId = main.accountId
-                maxAmount = ExtraDetail.currencyAmount(main)
-                if (records.isEmpty()) records.addAll(RefundStore.records(db, main))
+/** 直接从明细进入时即时保存，从记一笔进入时将编辑结果交回主表单。 */
+class DetailRefundListActivity : GlassPage() {
+    private val db by lazy { AppDatabase.get(this) }
+    private val type by lazy { intent.getIntExtra(EXTRA_TYPE, DetailEntity.TYPE_SPEEDING) }
+    private val saveDb by lazy { intent.getBooleanExtra(EXTRA_SAVE_DB, false) }
+    private val detailId by lazy { intent.getLongExtra(EXTRA_DETAIL_ID, -1L) }
+    private val params by lazy { RefundParamsCodec.read(intent) }
+    private lateinit var rates: CurrencySnapshot
+    private var bookId = 0L
+    private var currency = 0
+    private var maxAmount = 0.0
+    private var accountId = 0L
+    private var accounts = emptyMap<Long, AccountEntity>()
+    private var records by mutableStateOf(emptyList<RefundRecord>())
+    private var ready by mutableStateOf(false)
+    private var saving by mutableStateOf(false)
+    private var editPosition = -1
+    private var pendingResult: RefundRecord? = null
+    private val sum get() = ExtraRounding.round(records.sumOf { it.amount })
+    private val remaining get() = ExtraRounding.round(maxAmount - sum).coerceAtLeast(0.0)
+    private val editor = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val record = RefundCodec.recordFromJson(result.data?.getStringExtra(DetailRefundActivity.EXTRA_RESULT))
+            if (record != null) {
+                if (ready) applyResult(record) else pendingResult = record
             }
         }
-        if (records.isEmpty()) {
-            refreshViews()
-            return
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        editPosition = savedInstanceState?.getInt(STATE_POSITION, -1) ?: -1
+        lifecycleScope.launch {
+            val main = if (saveDb) db.detailDao().findById(detailId) else null
+            if (saveDb && (main == null || main.isDelete)) {
+                ExtraUi.toast(this@DetailRefundListActivity, R.string.cycle_error)
+                finish()
+                return@launch
+            }
+            bookId = main?.bookId?.takeIf { it > 0 } ?: params?.bookId?.takeIf { it > 0 } ?: ExtraDb.bookId(this@DetailRefundListActivity, db)
+            rates = CurrencySnapshot.load(db, ExtraDb.bookCurrency(db, bookId))
+            currency = main?.currency ?: intent.getIntExtra(EXTRA_CURRENCY, 0)
+            accountId = main?.accountId ?: intent.getLongExtra(EXTRA_ACCOUNT_ID, 0L)
+            maxAmount = main?.let(ExtraDetail::currencyAmount) ?: intent.getDoubleExtra(EXTRA_MAX, 0.0)
+            accounts = db.accountDao().all().associateBy { it.id }
+            records = when {
+                main != null -> RefundStore.records(db, main)
+                savedInstanceState?.containsKey(STATE_RECORDS) == true -> RefundCodec.listFromJson(savedInstanceState.getString(STATE_RECORDS))
+                else -> RefundCodec.listFromJson(intent.getStringExtra(EXTRA_RECORDS))
+            }
+            ready = true
+            pendingResult?.let(::applyResult)
+            pendingResult = null
         }
-        val accounts = db.accountDao().all().associate { it.id to it.name }
-        records.forEach { it.accountName = accounts[it.accountId] }
-        refreshViews()
     }
 
-    private fun refreshViews() {
-        adapter.submit(records, income, currency, rates)
-        updateSubtitle()
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putInt(STATE_POSITION, editPosition)
+        if (ready && !saveDb) outState.putString(STATE_RECORDS, RefundCodec.listToJson(records))
+        super.onSaveInstanceState(outState)
     }
 
-    private fun updateSubtitle() {
-        val value = sum
-        val subtitle = when {
-            value <= 0.0 -> getString(R.string.detail_refund_amount_none)
-            value < maxAmount - 0.005 -> getString(
-                R.string.detail_refund_amount, amountText(value)
-            )
-            else -> getString(R.string.detail_refund_amount_all, amountText(value))
+    private fun amountText(value: Double, currencyId: Int = currency) =
+        AmountUtils.withCurrency(AmountUtils.grouped(value), rates.code(currencyId))
+
+    @Composable
+    override fun Content() {
+        BackHandler {
+            if (!saving) {
+                if (ready) setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_RESULT, RefundCodec.listToJson(records)))
+                finish()
+            }
         }
-        setActionBarSubtitle(subtitle)
+        ListPage(getString(R.string.detail_refund_list)) {
+            if (!ready) return@ListPage
+            val colors = MiuixTheme.colorScheme
+            Card(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SettlementMetric("原单金额", amountText(maxAmount), colors.onSurface)
+                    SettlementMetric(if (remaining == 0.0) "已全额退款" else "已退款", amountText(sum), colors.primary)
+                    SettlementMetric("剩余可退", amountText(remaining), colors.onSurface)
+                }
+            }
+            val backdrop = rememberLayerBackdrop()
+            Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(colors.surface)) {
+                    if (records.isEmpty()) {
+                        AndroidView(factory = { EmptyView(it).apply { setText(R.string.detail_refund_amount_none) } },
+                            modifier = Modifier.fillMaxWidth().align(Alignment.Center).padding(bottom = 76.dp))
+                    } else {
+                        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(top = 10.dp, bottom = 90.dp)) {
+                            itemsIndexed(records) { index, record -> RefundRow(index, record) }
+                        }
+                    }
+                }
+                if (remaining > 0 && !saving) {
+                    val alignment = when (Settings.get(this@DetailRefundListActivity).fabPosition) {
+                        1 -> Alignment.BottomCenter
+                        2 -> Alignment.BottomStart
+                        else -> Alignment.BottomEnd
+                    }
+                    LedgerAddButton(backdrop, onClick = { openEditor(-1) }, label = getString(R.string.add_refund),
+                        modifier = Modifier.align(alignment).padding(horizontal = 4.dp, vertical = 2.dp))
+                }
+            }
+        }
     }
 
-    private fun amountText(value: Double): String =
-        AmountUtils.withCurrency(ExtraRounding.plain(value), rates.code(currency))
-
-    // ---------------- 操作 ----------------
-
-    private fun addRecord() {
-        val remaining = ExtraRounding.round(maxAmount - sum)
-        val record = RefundRecord(
-            amount = if (remaining > 0.0) remaining else 0.0,
-            currency = currency,
-            time = System.currentTimeMillis(),
-            accountId = accountId
-        )
-        startActivityForResult(
-            DetailRefundActivity.create(this, type, record, false, false, -1L, params),
-            REQUEST_ADD
-        )
+    @Composable
+    private fun RefundRow(index: Int, record: RefundRecord) {
+        val colors = MiuixTheme.colorScheme
+        val account = accounts[record.accountId]
+        val outgoing = type == DetailEntity.TYPE_INCOME
+        val direction = if (outgoing) DetailEntity.TYPE_SPEEDING else DetailEntity.TYPE_INCOME
+        val amountColor = Color(DetailFormat.amountColor(this, direction, DetailEntity.BX_NONE, false))
+        val formatted = (if (outgoing) "-" else "+") + amountText(record.amount, record.currency)
+        val remark = record.remark?.trim()?.takeUnless { it.endsWith("-退款") }.orEmpty()
+        Card(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().combinedClickable(enabled = !saving, role = Role.Button,
+                onClickLabel = "编辑退款", onLongClickLabel = "删除退款",
+                onClick = { openEditor(index) }, onLongClick = { confirmRemove(index) })
+                .padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AndroidView(factory = { ImageView(it) }, update = { AccountIconBinder.bind(it, account) },
+                    modifier = Modifier.size(40.dp).background(colors.primary.copy(.07f), CircleShape).padding(7.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(account?.name ?: record.accountName ?: "历史退款", Modifier.weight(1f),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                        AmountLabel(formatted, Modifier.weight(1.2f), 18.sp, amountColor, TextAlign.End)
+                    }
+                    Text(if (record.summaryOnly) "仅有退款总额" else ExtraUi.dateTimeText(record.time),
+                        fontSize = 13.sp, color = colors.onSurfaceVariantSummary)
+                    if (remark.isNotBlank()) Text(remark, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (record.diff > 0) Text(getString(R.string.detail_refund_amount2, amountText(record.diff, record.currency)),
+                        fontSize = 13.sp, color = colors.onSurfaceVariantSummary)
+                }
+                Icon(painterResource(R.drawable.ot_arrow), null, Modifier.size(16.dp), tint = colors.onSurfaceVariantSummary)
+            }
+        }
     }
 
     private fun openEditor(position: Int) {
-        val record = records.getOrNull(position) ?: return
+        if (saving) return
+        val existing = records.getOrNull(position)
         editPosition = position
-        startActivityForResult(
-            DetailRefundActivity.create(this, type, record.copy(), true, false, -1L, params),
-            REQUEST_EDIT
-        )
+        val record = existing ?: RefundRecord(amount = remaining, currency = currency, accountId = accountId)
+        val prefill = if (existing == null) params?.copy(bookId = bookId) else null
+        editor.launch(DetailRefundActivity.create(this, type, record, editMode = existing != null,
+            params = prefill ?: RefundParams(bookId = bookId), limit = remaining + (existing?.amount ?: 0.0)))
     }
 
     private fun confirmRemove(position: Int) {
-        if (position < 0 || position >= records.size) return
-        ExtraUi.confirm(
-            this,
-            getString(R.string.action_delete),
-            getString(R.string.detail_refund_delete)
-        ) {
-            records.removeAt(position)
-            persist { refreshViews() }
+        ExtraUi.confirm(this, getString(R.string.action_delete), getString(R.string.detail_refund_delete)) {
+            persist(records.filterIndexed { index, _ -> index != position })
         }
     }
 
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (resultCode != Activity.RESULT_OK || data == null) return
-        val record = RefundCodec.recordFromJson(data.getStringExtra(DetailRefundActivity.EXTRA_RESULT))
-        when (requestCode) {
-            REQUEST_ADD -> {
-                if (record == null || record.amount <= 0.0) return
-                records.add(record)
-                persist { refreshViews() }
-            }
-            REQUEST_EDIT -> {
-                val position = editPosition
-                editPosition = -1
-                if (position < 0 || position >= records.size) return
-                if (record == null || record.amount <= 0.0) {
-                    records.removeAt(position)
-                } else {
-                    records[position] = record
-                }
-                persist { refreshViews() }
-            }
+    private fun applyResult(record: RefundRecord) {
+        val index = editPosition
+        editPosition = -1
+        val updated = records.toMutableList()
+        when {
+            index == -1 && record.amount > 0 -> updated.add(record)
+            index !in updated.indices -> return
+            record.amount <= 0 -> updated.removeAt(index)
+            else -> updated[index] = record
         }
+        persist(updated)
     }
 
-    /** 变更后写库（saveDb 时）并刷新。 */
-    private fun persist(onDone: () -> Unit) {
-        if (!saveDb || detailId <= 0L) {
-            onDone()
+    private fun persist(updated: List<RefundRecord>) {
+        if (saving) return
+        if (!saveDb) {
+            records = updated
             return
         }
+        saving = true
         lifecycleScope.launch {
-            val main = db.detailDao().findById(detailId)
-            if (main != null) {
-                val touched = RefundStore.apply(db, main, records, rates)
-                ExtraDb.recompute(db, touched)
-            }
-            onDone()
-        }
-    }
-
-    // ---------------- 适配器 ----------------
-
-    private class RefundAdapter(
-        private val onItemClick: (Int) -> Unit,
-        private val onItemLongClick: (Int) -> Unit
-    ) : RecyclerView.Adapter<RefundAdapter.Holder>() {
-
-        private val items = ArrayList<RefundRecord>()
-        private var income: Boolean = false
-        private var currency: Int = 0
-        private var rates: CurrencySnapshot =
-            CurrencySnapshot(0, emptyMap(), emptyMap(), emptyMap(), emptyMap())
-
-        fun submit(list: List<RefundRecord>, income: Boolean, currency: Int, rates: CurrencySnapshot) {
-            items.clear()
-            items.addAll(list)
-            this.income = income
-            this.currency = currency
-            this.rates = rates
-            notifyDataSetChanged()
-        }
-
-        override fun getItemCount(): Int = items.size
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder =
-            Holder(DetailRefundItemBinding.inflate(LayoutInflater.from(parent.context), parent, false))
-
-        override fun onBindViewHolder(holder: Holder, position: Int) {
-            val item = items[position]
-            val context = holder.binding.root.context
-            val color = DetailFormat.amountColor(
-                context,
-                if (income) DetailEntity.TYPE_INCOME else DetailEntity.TYPE_SPEEDING,
-                DetailEntity.BX_NONE,
-                false
-            )
-            holder.binding.tvAmount.setTextColor(color)
-            val prefix = if (income) "-" else "+"
-            holder.binding.tvAmount.text =
-                prefix + AmountUtils.withCurrency(ExtraRounding.plain(item.amount), code(item.currency))
-            holder.binding.tvAmountSub.text = item.accountName.orEmpty()
-            holder.binding.tvDate.text = buildDateText(item)
-            if (item.diff > 0.0) {
-                holder.binding.tvAmount2.visibility = View.VISIBLE
-                holder.binding.tvAmount2.setTextColor(color)
-                holder.binding.tvAmount2.text = context.getString(
-                    R.string.detail_refund_amount2,
-                    AmountUtils.withCurrency(ExtraRounding.plain(item.diff), code(item.currency))
-                )
-            } else {
-                holder.binding.tvAmount2.visibility = View.GONE
-            }
-            holder.binding.root.setOnClickListener { onItemClick(position) }
-            holder.binding.root.setOnLongClickListener {
-                onItemLongClick(position)
-                true
+            try {
+                db.withTransaction {
+                    val main = checkNotNull(db.detailDao().findById(detailId))
+                    val previous = RefundStore.records(db, main)
+                    check(!main.isDelete && previous.size == records.size && previous.indices.all { index ->
+                        previous[index].copy(accountName = null) == records[index].copy(accountName = null)
+                    })
+                    check(updated.sumOf { it.amount } <= ExtraDetail.currencyAmount(main) + 0.005)
+                    val touched = RefundStore.apply(db, main, updated, rates)
+                    ExtraDb.recompute(db, touched)
+                }
+                records = updated
+                AppWidgetRefresher.refresh()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ExtraUi.toast(this@DetailRefundListActivity, R.string.auto_confirm_save_failed)
+            } finally {
+                saving = false
             }
         }
-
-        private fun code(currency: Int): String = rates.code(currency)
-
-        private fun buildDateText(item: RefundRecord): String {
-            val builder = StringBuilder()
-            builder.append(ExtraUi.dateText(item.time)).append(" ").append(ExtraUi.clockText(item.time))
-            val remark = item.remark?.trim().orEmpty()
-            if (remark.isNotEmpty() && !remark.endsWith("-退款")) {
-                builder.append("  ").append(remark)
-            }
-            return builder.toString()
-        }
-
-        class Holder(val binding: DetailRefundItemBinding) : RecyclerView.ViewHolder(binding.root)
     }
 
     companion object {
 
-        private const val REQUEST_ADD = 0
-        private const val REQUEST_EDIT = 1
+        private const val STATE_POSITION = "edit_position"
+        private const val STATE_RECORDS = "refund_records"
 
         private const val EXTRA_TYPE = "init5"
         private const val EXTRA_RECORDS = "init"

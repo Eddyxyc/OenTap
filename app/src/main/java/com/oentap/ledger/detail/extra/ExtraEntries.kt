@@ -37,7 +37,7 @@ object ExtraEntries {
     ) {
         scope.launch {
             val db = AppDatabase.get(context.applicationContext)
-            val bookId = ExtraDb.bookId(context, db)
+            val bookId = detail.bookId.takeIf { it > 0L } ?: ExtraDb.bookId(context, db)
             val bookCurrency = ExtraDb.bookCurrency(db, bookId)
             // 原版 c0/b.java o()：detail.h() <= DOUBLE_EPSILON 时提示金额需大于 0
             val ownAmount = if (detail.currency == bookCurrency) detail.amount else detail.currencyAmount

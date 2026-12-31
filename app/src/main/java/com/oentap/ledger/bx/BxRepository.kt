@@ -1,6 +1,7 @@
 package com.oentap.ledger.bx
 
 import android.content.Context
+import androidx.room.withTransaction
 import com.oentap.ledger.core.Settings
 import com.oentap.ledger.data.AppDatabase
 import com.oentap.ledger.data.entity.AccountEntity
@@ -9,6 +10,7 @@ import com.oentap.ledger.data.entity.DetailEntity
 import com.oentap.ledger.data.entity.DetailLinkEntity
 import com.oentap.ledger.data.entity.SubCategoryEntity
 import com.oentap.ledger.data.repo.LedgerRepository
+import com.oentap.ledger.detail.extra.ExtraDb
 import com.oentap.ledger.extra.ExtraCurrencyTable
 import java.util.LinkedHashMap
 
@@ -59,11 +61,10 @@ class BxRepository(context: Context) {
      * 报销确认页的默认账户：原版 BxConfirmViewModel 先取「最近一笔报销款收入（bx=2、收入）用的账户」，
      * 账户失效时才退回勾选明细的首条账户。
      */
-    suspend fun lastBxIncomeAccountId(): Long? {
-        val bookId = resolveBookId()
+    suspend fun lastBxIncomeAccountId(bookId: Long, available: List<AccountEntity>): Long? {
         if (bookId <= 0L) return null
         val id = db.detailDao().lastBxIncome(bookId)?.accountId ?: 0L
-        return if (id > 0L && accounts().any { it.id == id }) id else null
+        return if (id > 0L && available.any { it.id == id }) id else null
     }
 
     /** 二级分类 id → 图标 key（明细行图标）。 */
@@ -157,14 +158,16 @@ class BxRepository(context: Context) {
         finish: Boolean,
         remark: String?,
         reportCurrency: Int
-    ): BxSaveResult {
+    ): BxSaveResult = db.withTransaction {
         val list = details(ids).filter {
-            it.detailType == DetailEntity.TYPE_SPEEDING &&
+            !it.isDelete && it.detailType == DetailEntity.TYPE_SPEEDING &&
                 it.bx != DetailEntity.BX_FINISH &&
                 !it.isPre
         }
-        if (list.isEmpty()) return BxSaveResult(false, "没有可报销的明细")
-        val account = db.accountDao().find(accountId) ?: return BxSaveResult(false, "请选择报销账户")
+        if (list.isEmpty()) return@withTransaction BxSaveResult(false, "没有可报销的明细")
+        if (list.size != ids.distinct().size) return@withTransaction BxSaveResult(false, "明细已变更，请重新选择")
+        val account = db.accountDao().find(accountId)?.takeUnless { it.isDelete }
+            ?: return@withTransaction BxSaveResult(false, "请选择报销账户")
 
         val bookId = list.first().bookId
         val bookCurrency = db.accountBookDao().find(bookId)?.currency ?: 0
@@ -186,9 +189,9 @@ class BxRepository(context: Context) {
                 currencyAmount - currencyRefund - detail.bxCurrencyAmount
             })
         }
-        if (remain <= 0.0) return BxSaveResult(false, "所选明细没有可报销金额")
+        if (remain <= 0.0) return@withTransaction BxSaveResult(false, "所选明细没有可报销金额")
         var amount = BxFormat.round(amountInput)
-        if (amount <= 0.0) return BxSaveResult(false, "请输入报销金额")
+        if (amount <= 0.0) return@withTransaction BxSaveResult(false, "请输入报销金额")
         // 多笔只能整体结束报销（原版对多选强制勾选「结束报销」）
         val finishAll = finish || list.size > 1
 
@@ -344,9 +347,8 @@ class BxRepository(context: Context) {
         val incomeId = db.detailDao().insert(income)
 
         // 4. 重算账户余额
-        ledger.recomputeAccountBalance(accountId)
-        list.map { it.accountId }.distinct().forEach { ledger.recomputeAccountBalance(it) }
-        return BxSaveResult(true, null, incomeId)
+        ExtraDb.recompute(db, list.map { it.accountId } + accountId)
+        BxSaveResult(true, null, incomeId)
     }
 
     /**
@@ -485,11 +487,12 @@ class BxRepository(context: Context) {
         accountId: Long,
         time: Long,
         merge: Boolean
-    ): PreSaveResult {
+    ): PreSaveResult = db.withTransaction {
         // 原版 PreIncomeConfirmViewModel.setArguments 按 time 升序查询；合并备注/首笔字段都依赖此顺序。
         val list = details(ids).filter { it.isPre && !it.isDelete }.sortedBy { it.time }
-        if (list.isEmpty()) return PreSaveResult(false, "没有可结算的明细")
-        if (accountId <= 0L) return PreSaveResult(false, "请选择账户")
+        if (list.isEmpty()) return@withTransaction PreSaveResult(false, "没有可结算的明细")
+        if (list.size != ids.distinct().size) return@withTransaction PreSaveResult(false, "明细已变更，请重新选择")
+        if (db.accountDao().find(accountId)?.isDelete != false) return@withTransaction PreSaveResult(false, "请选择账户")
         val now = System.currentTimeMillis()
         val first = list.first()
         val speeding = first.detailType == DetailEntity.TYPE_SPEEDING
@@ -573,8 +576,8 @@ class BxRepository(context: Context) {
             )
             db.detailDao().insert(merged)
             list.forEach { db.detailDao().softDelete(it.id, now) }
-            ledger.recomputeAccountBalance(accountId)
-            return PreSaveResult(true)
+            ExtraDb.recompute(db, listOf(accountId))
+            return@withTransaction PreSaveResult(true)
         }
 
         // 单笔部分结清（原版 detail/vm/m.java:44-94）：
@@ -635,8 +638,8 @@ class BxRepository(context: Context) {
             )
             db.detailDao().update(updated)
         }
-        ledger.recomputeAccountBalance(accountId)
-        return PreSaveResult(true)
+        ExtraDb.recompute(db, listOf(accountId))
+        PreSaveResult(true)
     }
 
     /** 账户币种；账户不存在/未选时原版 DetailEntity.d() 回落账本本位币。 */

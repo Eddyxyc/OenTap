@@ -97,8 +97,9 @@ interface DetailDao {
     suspend fun listByLink(linkId: Long): List<DetailEntity>
 
     /** 退款子明细（原版 c3.q.A(detailId,false)）：detailType=4, from=5, cycleId=主明细, isPre=false, time/id 升序。 */
-    @Query("SELECT * FROM detail WHERE detailType = 4 AND `from` = 5 AND cycleId = :cycleId AND isDelete = 0 AND isPre = 0 ORDER BY time ASC, id ASC")
-    suspend fun listRefundChildren(cycleId: Long): List<DetailEntity>
+    @Query("SELECT * FROM detail WHERE `from` = 5 AND cycleId = :cycleId AND isDelete = 0 AND isPre = 0 " +
+        "AND (detailType = 4 OR (:includeDiff = 1 AND currencyRate = -4)) ORDER BY time ASC, id ASC")
+    suspend fun listRefundChildren(cycleId: Long, includeDiff: Boolean = false): List<DetailEntity>
 
     /** 上次用过的同类衍生行（currencyRate 标记位：-1 手续费/补贴、-2 利息），用于复用分类。 */
     @Query(

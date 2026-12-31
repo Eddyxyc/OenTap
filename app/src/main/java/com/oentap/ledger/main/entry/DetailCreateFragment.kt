@@ -1210,20 +1210,22 @@ class DetailCreateFragment : XxFragment<DetailCreateFragmentBinding>() {
         val records = runCatching {
             com.oentap.ledger.detail.extra.RefundCodec.listFromJson(tab.refundJson)
         }.getOrDefault(emptyList())
-        // 原版 detail/u.java:74-83：当前没有退款记录时直接打开退款录入页，有记录才进列表。
-        if (tab.refundAmount <= 0.005) {
-            val currency = if (state.currency >= 0) state.currency else 0
+        val bookCurrency = currencyTable?.baseCurrencyId ?: 0
+        val currency = state.currency.takeIf { it > 0 } ?: bookCurrency
+        val originalAmount = if (currency == bookCurrency) amount else state.currencyAmount.takeIf { it > 0 } ?: amount
+        val params = com.oentap.ledger.detail.extra.RefundParams(bookId = entryBookId)
+        // 两个入口都传原单总额，退款列表按记录合计扣减一次。
+        if (records.isEmpty()) {
             val record = com.oentap.ledger.detail.extra.RefundRecord(
-                amount = amount,
+                amount = originalAmount,
                 currency = currency,
                 time = System.currentTimeMillis(),
                 accountId = tab.accountId,
-                baseAmount = amount,
-                accountAmount = amount
+                baseAmount = amount
             )
             refundFormLauncher.launch(
                 com.oentap.ledger.detail.extra.DetailRefundActivity.create(
-                    requireContext(), detailType(), record, false, false, 0L
+                    requireContext(), detailType(), record, params = params, limit = originalAmount
                 )
             )
             return
@@ -1232,11 +1234,12 @@ class DetailCreateFragment : XxFragment<DetailCreateFragmentBinding>() {
             requireContext(),
             detailType(),
             records,
-            (amount - tab.refundAmount).takeIf { it > 0 } ?: amount,
+            originalAmount,
             tab.accountId,
-            if (state.currency >= 0) state.currency else 0,
+            currency,
             false,
-            0L
+            0L,
+            params
         )
         refundLauncher.launch(intent)
     }
@@ -1248,7 +1251,9 @@ class DetailCreateFragment : XxFragment<DetailCreateFragmentBinding>() {
                 data.getStringExtra(com.oentap.ledger.detail.extra.DetailRefundListActivity.EXTRA_RESULT)
             )
         }.getOrDefault(emptyList())
-        applyRefundRecords(records)
+        if (records != com.oentap.ledger.detail.extra.RefundCodec.listFromJson(tab.refundJson)) {
+            applyRefundRecords(records)
+        }
     }
 
     private fun applyRefundRecords(records: List<com.oentap.ledger.detail.extra.RefundRecord>) {

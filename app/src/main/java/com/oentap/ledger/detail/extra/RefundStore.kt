@@ -7,7 +7,6 @@ import com.google.gson.reflect.TypeToken
 import com.oentap.ledger.data.AppDatabase
 import com.oentap.ledger.data.entity.DetailEntity
 import com.oentap.ledger.data.entity.DetailLinkEntity
-import com.oentap.ledger.data.repo.LedgerRepository
 
 /**
  * 一条退款记录（对齐原版 detail/vm/DetailRefundModel，字段一一对应）：
@@ -36,7 +35,9 @@ data class RefundRecord(
     var accountAmount: Double = 0.0,
     var baseAmount: Double = 0.0,
     var diff: Double = 0.0,
-    var accountName: String? = null
+    var accountName: String? = null,
+    /** 部分导入账单仅有退款总额，不能据此伪造退款时间和账户流水。 */
+    val summaryOnly: Boolean = false
 )
 
 /**
@@ -147,9 +148,16 @@ internal object RefundStore {
             parsed.forEach { it.accountName = accounts[it.accountId] }
             return parsed
         }
-        val children = children(db, detail.id, detail.bookId)
-        if (children.isEmpty()) return emptyList()
+        if (detail.id <= 0L) return emptyList()
+        val children = db.detailDao().listRefundChildren(detail.id)
+            .filter { it.bookId == detail.bookId && it.currencyRate != MARK_DIFF }
+        if (children.isEmpty() && detail.refundAmount <= 0 && detail.refundCurrencyAmount <= 0) return emptyList()
         val bookCurrency = ExtraDb.bookCurrency(db, detail.bookId)
+        if (children.isEmpty()) {
+            val amount = ExtraDetail.baseRefund(detail, bookCurrency)
+            return listOf(RefundRecord(amount = amount, currency = detail.currency, time = 0L,
+                accountId = detail.refundAccountId, baseAmount = detail.refundAmount, summaryOnly = true))
+        }
         val accounts = db.accountDao().all().associate { it.id to it.name }
         return children.map { child ->
             RefundRecord(
@@ -165,20 +173,6 @@ internal object RefundStore {
         }
     }
 
-    /** 退款子明细（detailType=4 / from=5 / cycleId=主明细 id，排除差额标记记录）。 */
-    suspend fun children(db: AppDatabase, detailId: Long, bookId: Long): List<DetailEntity> {
-        if (detailId <= 0L || bookId <= 0L) return emptyList()
-        return db.detailDao().listRange(bookId, 0L, Long.MAX_VALUE)
-            .filter { it.matchesRefundChild(detailId) && it.currencyRate != MARK_DIFF }
-            .sortedBy { it.time }
-    }
-
-    private fun DetailEntity.matchesRefundChild(detailId: Long): Boolean =
-        !isDelete &&
-            detailType == DetailEntity.TYPE_SYSTEM &&
-            from == DetailEntity.FROM_REFUND &&
-            cycleId == detailId
-
     /**
      * 写入退款记录：更新主明细 + 重建退款子明细。
      * @return 需要重算余额的账户 id 列表
@@ -191,27 +185,31 @@ internal object RefundStore {
     ): List<Long> {
         val touched = LinkedHashSet<Long>()
         val currencyAmount = ExtraRounding.round(records.sumOf { it.amount })
-        val baseAmount = ExtraRounding.round(records.sumOf { it.baseAmount })
+        val baseAmount = ExtraRounding.round(records.sumOf {
+            if (it.baseAmount > 0.0) it.baseAmount else rates.toBook(it.amount, it.currency)
+        })
 
         main.refundCurrencyAmount = currencyAmount
-        main.refundAmount = if (records.isEmpty()) 0.0 else baseAmount
+        main.refundAmount = baseAmount
         main.refundList = RefundCodec.listToJson(records)
         main.refundAccountId = records.lastOrNull()?.accountId ?: 0L
         main.lastUpdateTime = System.currentTimeMillis()
-        if (main.id > 0L) db.detailDao().update(main)
+        main.id = saveDetail(db, main)
 
         // 删除旧的退款子明细（物理删除，与原版一致）
-        val oldChildren = allChildren(db, main.id, main.bookId)
+        val oldChildren = db.detailDao().listRefundChildren(main.id, includeDiff = true)
+            .filter { it.bookId == main.bookId }
         oldChildren.forEach {
             touched.add(it.accountId)
             db.detailDao().deleteForever(it.id)
         }
 
-        if (main.id <= 0L || records.isEmpty()) {
+        if (records.isEmpty()) {
             return touched.toList()
         }
         val linkId = if (records.any { it.diff > 0.0 }) ensureLink(db, main, LINK_REFUND) else 0L
         records.forEach { record ->
+            if (record.summaryOnly) return@forEach
             val child = buildChild(db, main, record, rates)
             child.id = db.detailDao().insert(child)
             touched.add(child.accountId)
@@ -222,13 +220,6 @@ internal object RefundStore {
             }
         }
         return touched.toList()
-    }
-
-    /** 全部退款子明细（含差额标记记录）。 */
-    private suspend fun allChildren(db: AppDatabase, detailId: Long, bookId: Long): List<DetailEntity> {
-        if (detailId <= 0L || bookId <= 0L) return emptyList()
-        return db.detailDao().listRange(bookId, 0L, Long.MAX_VALUE)
-            .filter { it.matchesRefundChild(detailId) }
     }
 
     /** 组装一条退款子明细。 */

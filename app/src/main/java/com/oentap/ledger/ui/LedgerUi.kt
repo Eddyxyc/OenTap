@@ -65,7 +65,8 @@ internal fun LedgerAddButton(
     backdrop: Backdrop,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    onLongClick: (() -> Unit)? = null
+    onLongClick: (() -> Unit)? = null,
+    label: String = stringResource(R.string.shortcut_create)
 ) {
     GlassButton(
         onClick = onClick,
@@ -74,7 +75,7 @@ internal fun LedgerAddButton(
         modifier = modifier.size(64.dp),
         surfaceColor = Color(0xF5176BFA)
     ) {
-        Icon(painterResource(R.drawable.ot_add), stringResource(R.string.shortcut_create),
+        Icon(painterResource(R.drawable.ot_add), label,
             Modifier.size(34.dp), tint = Color.White)
     }
 }

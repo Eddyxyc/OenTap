@@ -122,6 +122,16 @@ class KeyboardWidget @JvmOverloads constructor(
         initValue = text
     }
 
+    /** 从金额弹窗返回时同步退格起点，结束之前未完成的算式。 */
+    fun resetAmount(text: String) {
+        if (calculating) {
+            exitCalculator()
+            applyOperatorVisibility(showOperator, false)
+        }
+        value = "0"
+        initValue = text
+    }
+
     fun setType(newType: Int) {
         type = newType
         when (newType) {

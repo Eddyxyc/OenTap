@@ -6,6 +6,7 @@ import android.widget.Toast
 import androidx.activity.viewModels
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
+import androidx.room.withTransaction
 import androidx.viewpager.widget.ViewPager
 import com.oentap.ledger.R
 import com.oentap.ledger.auto.AutoDuplicates
@@ -31,7 +32,11 @@ import com.oentap.ledger.ui.showLedgerActions
 import com.oentap.ledger.data.AppDatabase
 import com.oentap.ledger.data.entity.DetailEntity
 import com.oentap.ledger.data.repo.LedgerRepository
+import com.oentap.ledger.detail.extra.CurrencySnapshot
+import com.oentap.ledger.detail.extra.DetailSplitActivity
+import com.oentap.ledger.detail.extra.ExtraDb
 import com.oentap.ledger.detail.extra.FeeSplitter
+import com.oentap.ledger.detail.extra.RefundStore
 import com.oentap.ledger.detail.extra.RefundCodec
 import com.oentap.ledger.databinding.DetailCreateActivityBinding
 import com.oentap.ledger.extra.ExtraReconciliation
@@ -51,6 +56,8 @@ internal class EntryDraft : ViewModel() {
     var keyboardValue = "0"
     var initBookId = 0L
     var editDetail by mutableStateOf<DetailEntity?>(null)
+    var editingCombo = false
+    var initialRefundJson: String? = null
     var replaceAmount = false
     var fromVoice = false
 }
@@ -726,7 +733,10 @@ class DetailCreateActivity : BaseActivity(), OnKbConfirmListener, OnKbTextChange
                     tab.refundAmount = detail.refundAmount
                     tab.refundCurrencyAmount = detail.refundCurrencyAmount
                     tab.refundAccountId = detail.refundAccountId
-                    tab.refundJson = detail.refundList
+                    tab.refundJson = if (detail.refundList.isNullOrBlank() && (detail.refundAmount > 0 || detail.refundCurrencyAmount > 0)) {
+                        RefundCodec.listToJson(RefundStore.records(db, detail))
+                    } else detail.refundList
+                    draft.initialRefundJson = tab.refundJson
                     // 分期明细编辑态要显示「分期第 N 期」chip（原版 DetailCreateFragment.java:628-633）
                     tab.installment = detail.installment
                     // 原版主行只存本金：编辑态把拆出去的手续费/利息还原到 chip 与键盘金额上
@@ -753,9 +763,11 @@ class DetailCreateActivity : BaseActivity(), OnKbConfirmListener, OnKbTextChange
                         // 同一 link 下 ≥2 个不同账户、同一明细类型、非转账（account2Id=0）、金额一致。
                         // 不能用组名（明细页允许把「组合」改成任意名字，改名后再编辑会丢账户行）。
                         val comboLike = rows.size >= 2 &&
+                            db.detailLinkDao().find(detail.linkId)?.name != DetailSplitActivity.LINK_SPLIT &&
                             rows.map { it.accountId }.distinct().size == rows.size &&
                             rows.all { it.account2Id == 0L } &&
                             rows.map { it.detailType }.distinct().size == 1
+                        draft.editingCombo = comboLike
                         if (comboLike) {
                                 tab.multiAccounts = rows
                                     .map { MultiAccountEntry(it.accountId, it.amount) }
@@ -1081,9 +1093,8 @@ class DetailCreateActivity : BaseActivity(), OnKbConfirmListener, OnKbTextChange
     private fun isRefundChanged(): Boolean {
         if (state.editingId <= 0L) return false
         if (state.detailType() !in 0..1) return false
-        val base = draft.editDetail ?: return false
         val current = state.tabs[state.mode.coerceIn(0, 3)].refundJson
-        val origin = base.refundList
+        val origin = draft.initialRefundJson
         val currentJson = RefundCodec.listToJson(RefundCodec.listFromJson(current))
         val originJson = RefundCodec.listToJson(RefundCodec.listFromJson(origin))
         return currentJson != originJson
@@ -1208,7 +1219,7 @@ class DetailCreateActivity : BaseActivity(), OnKbConfirmListener, OnKbTextChange
             // 原版 DetailCreateActivityViewModel.save + c.a()：明细币种「跟随」时取账本本位币；
             // currencyAmount 存的是明细币种金额，与账本位币相同时就是金额本身（原版 a() == f1877a）。
             val bookCurrency = runCatching {
-                com.oentap.ledger.detail.extra.ExtraDb.bookCurrency(db, base?.bookId ?: bookId)
+                ExtraDb.bookCurrency(db, base?.bookId ?: bookId)
             }.getOrDefault(0)
             val currency = if (state.currency > 0) state.currency else bookCurrency
             val detailCurrencyAmount = if (currency == bookCurrency) {
@@ -1331,6 +1342,10 @@ class DetailCreateActivity : BaseActivity(), OnKbConfirmListener, OnKbTextChange
                 // 没有时回退编辑前的 memberAmount JSON（历史数据 / 未打开弹窗直接改金额）。
                 val targetShare = if (currency == bookCurrency) amount - tab.refundAmount
                 else detailCurrencyAmount - tab.refundCurrencyAmount
+                if (targetShare < -0.005) {
+                    toast("退款金额不能超过原单金额")
+                    return@coroutineScope
+                }
                 val uiShares = if (multi.isEmpty() && tab.memberIds.size > 1 && tab.memberAmounts.isNotEmpty()) {
                     com.oentap.ledger.budget.BudgetCalc.allocateMemberAmounts(
                         tab.memberIds, tab.memberAmounts, targetShare
@@ -1398,8 +1413,6 @@ class DetailCreateActivity : BaseActivity(), OnKbConfirmListener, OnKbTextChange
                     return@coroutineScope
                 }
             }
-            // 组合明细在下面整组重建（含衍生行），这里只清理单账户路径的旧手续费/利息行
-            if (base != null && multi.isEmpty()) FeeSplitter.clearDerived(db, base)
             val split = FeeSplitter.adjustAmounts(
                 db,
                 bookId = base?.bookId ?: bookId,
@@ -1575,47 +1588,20 @@ class DetailCreateActivity : BaseActivity(), OnKbConfirmListener, OnKbTextChange
                 }
                 return@coroutineScope
             }
-            // 组合明细在弹窗里切回「单选」：把原关联组里其他账户的行删掉再按单账户保存，
-            // 否则会留下别的账户那一行，变成「半组」脏数据；
-            // 旧组涉及过的账户（含被改成当前账户的那条 base）余额都要重算
-            var staleAccounts = emptyList<Long>()
-            if (base != null && base.linkId > 0L) {
-                val group = db.detailDao().listByLink(base.linkId)
-                val siblings = group.filter { it.id != base.id }
-                if (siblings.isNotEmpty()) {
-                    siblings.forEach { row -> db.detailDao().deleteForever(row.id) }
-                    entity.linkId = 0L
-                    runCatching { db.detailLinkDao().deleteById(base.linkId) }
-                    staleAccounts = group.flatMap { row ->
-                        listOfNotNull(
-                            row.accountId.takeIf { it > 0L },
-                            row.account2Id.takeIf { it > 0L }
-                        )
-                    }.distinct()
-                }
+            try {
+                saveSingle(db, base, entity, bookCurrency, fee, interest)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                toast(getString(R.string.auto_confirm_save_failed))
+                return@coroutineScope
             }
-            if (state.editingId > 0) {
-                db.detailDao().update(entity)
-            } else {
-                // repository.save 不会回写 id，拆行前先补上
-                entity.id = repository.save(entity)
-            }
-            // 原版 c3.i：主行落库后再把手续费/补贴/利息拆成独立明细
-            FeeSplitter.createDerived(db, entity, fee, interest)
             com.oentap.ledger.core.util.AppLog.log(
                 this@DetailCreateActivity,
                 "Detail",
                 (if (state.editingId > 0) "修改" else "新增") + "明细 id=" + entity.id +
                     " 类型=" + entity.detailType + " 金额=" + entity.amount
             )
-            repository.recomputeAccountBalance(tab.accountId)
-            if (tab.account2Id > 0) repository.recomputeAccountBalance(tab.account2Id)
-            // 旧组合组里被删掉的账户（以及 base 原本挂的账户）余额也要重算
-            staleAccounts.filter { it != tab.accountId && it != tab.account2Id }
-                .forEach { repository.recomputeAccountBalance(it) }
-            db.accountDao().find(tab.accountId)?.let { acc ->
-                db.accountDao().update(acc.copy(recentUseData = System.currentTimeMillis()))
-            }
             runCatching { com.oentap.ledger.appwidget.AppWidget.refresh(this@DetailCreateActivity) }
             // 借贷明细保存后重排收还款提醒（原版 c3.m.j 保存后调 q3.a）
             if (entity.detailType == DetailEntity.TYPE_BORROW) {
@@ -1648,6 +1634,54 @@ class DetailCreateActivity : BaseActivity(), OnKbConfirmListener, OnKbTextChange
         }
     }
 
+    /** 主单、退款流水和涉及账户的余额一起提交，任何一步失败均可重新保存。 */
+    private suspend fun saveSingle(
+        db: AppDatabase,
+        base: DetailEntity?,
+        entity: DetailEntity,
+        bookCurrency: Int,
+        fee: Double,
+        interest: Double
+    ) = db.withTransaction {
+        val dao = db.detailDao()
+        val affected = mutableSetOf(entity.accountId, entity.account2Id)
+        if (entity.id > 0L) {
+            val current = checkNotNull(dao.findById(entity.id))
+            check(!current.isDelete && current.refundList == draft.editDetail?.refundList)
+            affected.add(current.accountId)
+            affected.add(current.account2Id)
+            if (current.detailType == DetailEntity.TYPE_TRANSFER || current.detailType == DetailEntity.TYPE_BORROW) {
+                FeeSplitter.clearDerived(db, current)
+            }
+            // 只有组合账户切回单选时才移除其他分摊行。退款差额和普通关联也会有 linkId。
+            if (draft.editingCombo && current.linkId > 0L) {
+                dao.listByLink(current.linkId).filter { it.id != current.id }.forEach { row ->
+                    affected.add(row.accountId)
+                    affected.add(row.account2Id)
+                    dao.deleteForever(row.id)
+                }
+                entity.linkId = 0L
+                db.detailLinkDao().deleteById(current.linkId)
+            }
+        }
+        val originalRefunds = if (base == null) null else draft.initialRefundJson
+        if (entity.refundList != originalRefunds) {
+            val records = RefundCodec.listFromJson(entity.refundList)
+            val rates = CurrencySnapshot.load(db, bookCurrency)
+            affected.addAll(RefundStore.apply(db, entity, records, rates))
+        } else if (entity.id == 0L) {
+            entity.id = dao.insert(entity)
+        } else {
+            entity.refundList = base?.refundList
+            dao.update(entity)
+        }
+        affected.addAll(FeeSplitter.createDerived(db, entity, fee, interest))
+        ExtraDb.recompute(db, affected)
+        db.accountDao().find(entity.accountId)?.let { account ->
+            db.accountDao().update(account.copy(recentUseData = System.currentTimeMillis()))
+        }
+    }
+
     /** 再记时按重置设置保留金额，并退出编辑状态。 */
     private suspend fun restartForNext(db: AppDatabase, bookId: Long) {
         binding.tvChecked.visibility = android.view.View.GONE
@@ -1663,6 +1697,8 @@ class DetailCreateActivity : BaseActivity(), OnKbConfirmListener, OnKbTextChange
         prefillAmount()
         // 再记后已回到新建态，编辑明细/关联入口都要撤掉
         draft.editDetail = null
+        draft.editingCombo = false
+        draft.initialRefundJson = null
         adapter.notifyDataSetChanged()
         currentFragment()?.renderNow()
     }

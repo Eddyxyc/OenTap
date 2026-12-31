@@ -3,257 +3,168 @@ package com.oentap.ledger.bx
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.view.View
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.lifecycleScope
 import com.oentap.ledger.R
+import com.oentap.ledger.account.belongsToBook
 import com.oentap.ledger.core.base.GlassViewActivity
 import com.oentap.ledger.data.AppDatabase
 import com.oentap.ledger.data.entity.AccountEntity
 import com.oentap.ledger.data.entity.DetailEntity
-import com.oentap.ledger.databinding.BxConfirmActivityBinding
 import com.oentap.ledger.extra.ExtraCurrencyTable
+import com.oentap.ledger.ui.LedgerNotice
+import com.oentap.ledger.ui.SettlementForm
+import com.oentap.ledger.ui.SettlementRow
+import com.oentap.ledger.ui.pickSettlementAccount
+import com.oentap.ledger.ui.ledgerContent
+import com.oentap.ledger.widget.keyboard.KeyboardWidget
 import com.oentap.ledger.widget.keyboard.OnKbConfirmListener
 import com.oentap.ledger.widget.keyboard.OnKbTextChangeListener
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 
-/**
- * 确认报销（原版 com.cxincx.xxjz.setting.bx.BxConfirmActivity）。
- *
- * 布局：res/layout/bx_confirm_activity.xml
- * - 报销金额（数字键盘可改）、共 N 笔明细的待报销总额、转入账户、报销日期/时间
- * - 「结束报销」复选框：单笔且金额已达待报销总额时强制勾选；多笔始终勾选
- * - 底部键盘「保存」＝完成报销；页内新增的「取消」按钮＝撤销本次操作
- *
- * 保存逻辑见 [BxRepository.saveBx]：结束报销时明细 bx 置 2 并写一条「报销款」收入明细；
- * 差额部分按原版规则记为收入/支出明细。
- */
+/** 单笔部分报销时可选择是否结束，批量或足额报销时自动结束。 */
 class BxConfirmActivity : GlassViewActivity(), OnKbTextChangeListener, OnKbConfirmListener {
     override val expandableTitle = false
 
-    private lateinit var binding: BxConfirmActivityBinding
-    private lateinit var repository: BxRepository
-
-    private var detailIds: List<Long> = emptyList()
+    private val repository by lazy { BxRepository(this) }
+    private val detailIds by lazy { intent.getLongArrayExtra(EXTRA_IDS)?.toList().orEmpty() }
+    private val relink by lazy { BxRelinkParams.from(intent) }
+    private val keyboard by lazy {
+        KeyboardWidget(this).apply {
+            setType(2)
+            setKbOnTextChangeListener(this@BxConfirmActivity)
+            setKbOnConfirmListener(this@BxConfirmActivity)
+        }
+    }
     private var details: List<DetailEntity> = emptyList()
     private var accounts: List<AccountEntity> = emptyList()
-    private var accountId: Long = 0L
-    private var time: Long = System.currentTimeMillis()
-    private var amount: Double = 0.0
-    private var remain: Double = 0.0
-
-    /** 原版 BxParams：改记到报销时携带（日期/账户/初始金额，币种固定本位币 0）。 */
-    private var relink: BxRelinkParams? = null
-
-    /** 账本本位币 id（原版 currency.c.i 的判定基准）。 */
-    private var bookCurrency: Int = 0
-
-    /** 报销款币种：勾选明细币种一致时为其 id，多币种为 -1（原版 BxConfirmViewModel.mCurrency）。 */
-    private var reportCurrency: Int = 0
+    private var account by mutableStateOf<AccountEntity?>(null)
+    private var time by mutableLongStateOf(0L)
+    private var amountText by mutableStateOf("")
+    private var finishPartial by mutableStateOf(false)
+    private var remain = 0.0
     private lateinit var currencyTable: ExtraCurrencyTable
+    private var reportCurrency = 0
+    private val amount get() = BxFormat.parseAmount(amountText)
+    private val canContinue get() = details.size == 1 && amount < remain
+    private val amountCurrency: Int get() = when {
+        relink != null -> 0
+        reportCurrency < 0 -> currencyTable.baseCurrencyId
+        else -> reportCurrency
+    }
 
     override fun initContentView() {
-        binding = BxConfirmActivityBinding.inflate(layoutInflater)
-        setContentView(binding.root)
+        setContentView(ComposeView(this).apply { ledgerContent { ConfirmForm() } })
     }
 
     override fun initView(savedInstanceState: Bundle?) {
-        repository = BxRepository(this)
-        detailIds = intent.getLongArrayExtra(EXTRA_IDS)?.toList().orEmpty()
-        relink = BxRelinkParams.from(intent)
-        amount = intent.getDoubleExtra(EXTRA_AMOUNT, 0.0)
-        accountId = intent.getLongExtra(EXTRA_ACCOUNT_ID, 0L)
-        time = intent.getLongExtra(EXTRA_TIME, System.currentTimeMillis())
-
         pageTitle = getString(R.string.bx)
-        binding.keyboard.setType(2)
-        binding.keyboard.setKbOnTextChangeListener(this)
-        binding.keyboard.setKbOnConfirmListener(this)
-        binding.tvBxAccount.setOnClickListener { pickAccount() }
-        binding.tvDate.setOnClickListener { pickDate() }
-        binding.tvTime.setOnClickListener { pickTime() }
-        // 原版 BxConfirmActivity.java:120 → detail/u0.java（case 3）：点报销金额只提示用键盘输入。
-        binding.tvBxAmount.setOnClickListener {
-            BxUi.toast(this, R.string.detail_refund_amount_tip)
-        }
-
+        time = intent.getLongExtra(EXTRA_TIME, System.currentTimeMillis())
         lifecycleScope.launch {
-            // 原版 BxConfirmViewModel.java:338-343 的候选池与 BxRepository.bxList 一致：只收支出、未预收预支。
             details = repository.details(detailIds).filter {
-                it.detailType == DetailEntity.TYPE_SPEEDING &&
-                    it.bx != DetailEntity.BX_FINISH &&
-                    !it.isPre
+                !it.isDelete && it.detailType == DetailEntity.TYPE_SPEEDING && it.bx != DetailEntity.BX_FINISH && !it.isPre
             }
-            accounts = repository.accounts()
-            if (accountId <= 0L) {
-                // 原版 BxConfirmViewModel：默认账户优先取最近一笔报销款收入用的账户
-                accountId = repository.lastBxIncomeAccountId()
-                    ?: details.firstOrNull()?.accountId
-                    ?: accounts.firstOrNull()?.id ?: 0L
+            if (details.isEmpty()) {
+                BxUi.toast(this@BxConfirmActivity, R.string.bx_wait_empty)
+                finish()
+                return@launch
             }
-            loadCurrencyContext()
-            remain = calcRemain()
-            // 原版 getInitAmount()：改记带 BxParams 时用其金额，否则用当前待报销合计。
-            amount = relink?.amount ?: remain
-            renderAccount()
-            renderDate()
-            binding.tvBxAmount.text = BxFormat.plain(amount)
-            binding.keyboard.setInitValue(BxFormat.plain(amount))
-            updateFinishCkb(amount)
-            updateCurrency()
-            // 原版 BxConfirmActivity.java:112：utils.b.b(amount, getCurrency())，非本位币时追加币种代码。
-            binding.tvInfo.text = getString(
-                R.string.bx_sum_info,
-                details.size,
-                amountWithCode(remain, amountCurrency())
-            )
+            val bookId = details.first().bookId
+            accounts = repository.accounts().filter { it.belongsToBook(bookId) }
+            val selected = intent.getLongExtra(EXTRA_ACCOUNT_ID, 0L).takeIf { it > 0L }
+                ?: repository.lastBxIncomeAccountId(bookId, accounts)
+                ?: details.first().accountId
+            account = accounts.firstOrNull { it.id == selected }
+            val db = AppDatabase.get(this@BxConfirmActivity)
+            val bookCurrency = db.accountBookDao().find(bookId)?.currency ?: 0
+            currencyTable = ExtraCurrencyTable.of(db, bookCurrency)
+            reportCurrency = details.map { it.currency }.distinct().singleOrNull() ?: -1
+            remain = calcRemain(bookCurrency)
+            amountText = BxFormat.plain(relink?.amount ?: remain)
+            keyboard.setInitValue(amountText)
         }
     }
 
-    /**
-     * 原版 BxConfirmViewModel.getAmount()：
-     * 勾选明细同币种时按该币种合计（币种金额 - 币种退款 - 已报币种金额），
-     * 多币种时回落账本本位币合计（amount - refundAmount - bxAmount）。
-     */
-    private fun calcRemain(): Double {
-        if (details.isEmpty()) return 0.0
-        return if (reportCurrency == -1) {
-            BxFormat.round(details.sumOf { BxFormat.bxRemain(it) })
-        } else {
-            BxFormat.round(details.sumOf { detail ->
-                val amount = if (detail.currency == bookCurrency) detail.amount else detail.currencyAmount
-                val refund = if (detail.currency == bookCurrency) detail.refundAmount else detail.refundCurrencyAmount
-                amount - refund - detail.bxCurrencyAmount
-            })
-        }
+    /** 同币种按原币计算，跨币种按账本本位币汇总，与 BxRepository.saveBx 一致。 */
+    private fun calcRemain(bookCurrency: Int): Double {
+        if (reportCurrency == -1) return BxFormat.round(details.sumOf { BxFormat.bxRemain(it) })
+        return BxFormat.round(details.sumOf { detail ->
+            val value = if (detail.currency == bookCurrency) detail.amount else detail.currencyAmount
+            val refund = if (detail.currency == bookCurrency) detail.refundAmount else detail.refundCurrencyAmount
+            value - refund - detail.bxCurrencyAmount
+        })
     }
 
-    /** 原版 com.cxincx.xxjz.utils.b.b(double,int)：本位币返回纯数字，否则追加 " CODE"。 */
-    private fun amountWithCode(value: Double, currencyId: Int): String {
-        val text = BxFormat.plain(value)
-        if (!::currencyTable.isInitialized || currencyId < 0) return text
-        return text + currencyTable.codeSuffix(currencyId)
-    }
-
-    // ---------------- 视图 ----------------
-
-    // ---------------- 金额 / 账户 / 时间 ----------------
-
-    override fun onTextChange(value: String) {
-        amount = BxFormat.parseAmount(value)
-        binding.tvBxAmount.text = value
-        updateFinishCkb(amount)
-    }
-
-    override fun onConfirm(recreate: Boolean, fromCalculator: Boolean) {
-        save()
-    }
-
-    /** 与原版 BxConfirmActivity.updateFinishCkb 一致。 */
-    private fun updateFinishCkb(amount: Double) {
-        when {
-            details.size != 1 -> {
-                binding.ckbFinish.isChecked = true
-                binding.ckbFinish.isEnabled = false
-                binding.tvTip.setText(R.string.bx_ckb_finish_tip2)
-            }
-            amount >= remain -> {
-                binding.ckbFinish.isChecked = true
-                binding.ckbFinish.isEnabled = false
-                binding.tvTip.setText(R.string.bx_ckb_finish_tip)
-            }
-            else -> {
-                binding.ckbFinish.isChecked = false
-                binding.ckbFinish.isEnabled = true
-                binding.tvTip.setText(R.string.bx_ckb_finish_tip_def)
-            }
-        }
-    }
-
-    // ---------------- 币种（原版 BxConfirmActivity.updateCurrency） ----------------
-
-    /**
-     * 读取币种表与报销款币种（原版 BxConfirmViewModel.getCurrency 的口径）：
-     * 勾选明细币种全部一致时取该币种，否则记 -1 表示多币种（回落账本本位币）。
-     */
-    private suspend fun loadCurrencyContext() {
-        val bookId = details.firstOrNull()?.bookId ?: repository.resolveBookId()
-        val book = AppDatabase.get(this).accountBookDao().find(bookId)
-        bookCurrency = book?.currency ?: 0
-        currencyTable = ExtraCurrencyTable.of(AppDatabase.get(this), bookCurrency)
-        val currencies = details.map { it.currency }.distinct()
-        reportCurrency = if (currencies.size == 1) currencies.first() else -1
-    }
-
-    /** 原版 getCurrency()：带 BxParams（改记）时固定返回 0；多币种（-1）时回落账本本位币。 */
-    private fun amountCurrency(): Int =
-        if (relink != null) 0 else if (reportCurrency == -1) bookCurrency else reportCurrency
-
-    /** 原版 getAccountCurrency()：未选账户时与报销款币种相同。 */
-    private fun accountCurrency(): Int {
-        val account = accounts.firstOrNull { it.id == accountId }
-        return account?.currency ?: amountCurrency()
-    }
-
-    /**
-     * 原版 BxConfirmActivity.updateCurrency：
-     * 标题只有「报销款币种即账本本位币且与转入账户币种一致」时才是不带代码的「报销金额」，
-     * 否则显示「报销金额（USD）」；两币种不一致时额外提示用户保存后调整报销款明细。
-     */
-    private fun updateCurrency() {
-        if (!::currencyTable.isInitialized) return
-        val currency = amountCurrency()
-        val accountCur = accountCurrency()
+    @Composable
+    private fun ConfirmForm() {
+        if (amountText.isEmpty()) return
+        val currency = amountCurrency
+        val accountCurrency = account?.currency ?: currency
         val currencyCode = currencyTable.entity(currency).code
-        val accountCode = currencyTable.entity(accountCur).code
-        if (currencyTable.isBase(currency) && currency == accountCur) {
-            binding.tvBxAmountTitle.setText(R.string.bx_amount_title)
-        } else {
-            binding.tvBxAmountTitle.text = getString(R.string.bx_amount_title2, currencyCode)
-        }
-        if (currency == accountCur) {
-            binding.tvCurrencyTip.visibility = View.GONE
-        } else {
-            binding.tvCurrencyTip.visibility = View.VISIBLE
-            binding.tvCurrencyTip.setText(getString(R.string.bx_currency_tip, currencyCode, accountCode))
+        val title = if (currencyTable.isBase(currency) && currency == accountCurrency) {
+            getString(R.string.bx_amount_title)
+        } else getString(R.string.bx_amount_title2, currencyCode)
+        val total = BxFormat.plain(remain) + currencyTable.codeSuffix(currency)
+        SettlementForm(
+            amountTitle = title,
+            amount = amountText,
+            onAmountClick = { editAmount(title) },
+            keyboard = keyboard,
+            summary = getString(R.string.bx_sum_info, details.size, total).substringBefore('\n')
+        ) {
+            Card {
+                SettlementRow(getString(R.string.bx_account_title), account?.name ?: getString(R.string.bx_account_none),
+                    onClick = ::pickAccount, account = account, icon = R.drawable.ot_wallet)
+            }
+            if (currency != accountCurrency) {
+                LedgerNotice(getString(R.string.bx_currency_tip, currencyCode, currencyTable.entity(accountCurrency).code))
+            }
+            Card {
+                SettlementRow(getString(R.string.bx_date), BxFormat.dateText(time),
+                    onClick = { BxUi.pickDate(this@BxConfirmActivity, time) { time = it } }, icon = R.drawable.ot_calendar)
+                SettlementRow(getString(R.string.bx_time), BxFormat.timeText(time),
+                    onClick = { BxUi.pickTime(this@BxConfirmActivity, time) { time = it } }, icon = R.drawable.ot_clock)
+            }
+            Card {
+                val tip = when {
+                    details.size > 1 -> R.string.bx_ckb_finish_tip2
+                    canContinue -> R.string.bx_ckb_finish_tip_def
+                    else -> R.string.bx_ckb_finish_tip
+                }
+                SwitchPreference(title = getString(R.string.bx_ckb_finish), summary = getString(tip),
+                    checked = !canContinue || finishPartial, enabled = canContinue,
+                    onCheckedChange = { finishPartial = it })
+            }
         }
     }
 
-    private fun renderAccount() {
-        val account = accounts.firstOrNull { it.id == accountId }
-        binding.tvBxAccount.setText(account?.name ?: getString(R.string.bx_account_none))
-    }
-
-    private fun renderDate() {
-        binding.tvDate.setText(BxFormat.dateText(time))
-        binding.tvTime.setText(BxFormat.timeText(time))
+    private fun editAmount(title: String) {
+        BxUi.showAmountInput(this, title, amount) { value ->
+            onTextChange(BxFormat.plain(value))
+            keyboard.resetAmount(amountText)
+        }
     }
 
     private fun pickAccount() {
-        BxUi.showAccountPicker(this, accounts, accountId, R.string.bx_account_title) { account ->
-            accountId = account.id
-            renderAccount()
-            updateCurrency()
-        }
+        pickSettlementAccount(accounts, account?.id ?: 0L) { account = it }
     }
 
-    private fun pickDate() {
-        BxUi.pickDate(this, time) { value ->
-            time = value
-            renderDate()
-        }
+    override fun onTextChange(value: String) {
+        amountText = value
+        finishPartial = false
     }
 
-    private fun pickTime() {
-        BxUi.pickTime(this, time) { value ->
-            time = value
-            renderDate()
-        }
-    }
-
-    // ---------------- 保存 ----------------
-
-    private fun save() {
-        if (accountId <= 0L) {
+    override fun onConfirm(recreate: Boolean, fromCalculator: Boolean) {
+        if (isFinishing || isLoadingShowing()) return
+        val selected = account
+        if (selected == null) {
             BxUi.toast(this, R.string.bx_account_none)
             return
         }
@@ -263,16 +174,16 @@ class BxConfirmActivity : GlassViewActivity(), OnKbTextChangeListener, OnKbConfi
         }
         showLoadingDialog(R.string.doing)
         lifecycleScope.launch {
-            val result = repository.saveBx(
-                detailIds,
-                amount,
-                accountId,
-                time,
-                binding.ckbFinish.isChecked,
-                null,
-                amountCurrency()
-            )
-            dismissLoadingDialog()
+            val result = try {
+                repository.saveBx(detailIds, amount, selected.id, time,
+                    finish = !canContinue || finishPartial, remark = null, reportCurrency = amountCurrency)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                BxSaveResult(false, getString(R.string.auto_confirm_save_failed))
+            } finally {
+                dismissLoadingDialog()
+            }
             if (result.success) {
                 BxUi.toast(this@BxConfirmActivity, R.string.bx_success)
                 finish()

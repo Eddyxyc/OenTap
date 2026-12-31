@@ -1,7 +1,6 @@
 package com.oentap.ledger.bx
 
 import com.oentap.ledger.ui.showLedgerMessage
-import com.oentap.ledger.ui.chooseOne
 import com.oentap.ledger.ui.showLedgerPicker
 import com.oentap.ledger.ui.AmountPanel
 import android.content.Context
@@ -9,15 +8,10 @@ import android.widget.Toast
 import com.oentap.ledger.ui.DatePart
 import com.oentap.ledger.ui.pickLedgerDate
 import com.oentap.ledger.R
-import com.oentap.ledger.data.entity.AccountEntity
 import java.util.Calendar
 
-/**
- * 报销 / 预收预支页面共用的小工具：账户选择、金额输入、日期 / 时间选择、提示。
- *
- */
+/** 报销与收付款共用的输入和提示。 */
 object BxUi {
-
 
     fun toast(context: Context, message: CharSequence?) {
         if (message.isNullOrEmpty()) return
@@ -28,25 +22,9 @@ object BxUi {
         Toast.makeText(context, resId, Toast.LENGTH_SHORT).show()
     }
 
-    /** 单选账户（对应原版账户选择对话框）。 */
-    fun showAccountPicker(
-        context: Context,
-        accounts: List<AccountEntity>,
-        selectedId: Long,
-        titleRes: Int,
-        onPick: (AccountEntity) -> Unit
-    ) {
-        if (accounts.isEmpty()) {
-            toast(context, R.string.account_empty_tip)
-            return
-        }
-        val checked = accounts.indexOfFirst { it.id == selectedId }
-        context.chooseOne(context.getText(titleRes), accounts.map { it.name }, checked) { onPick(accounts[it]) }
-    }
-
-    fun showAmountInput(context: Context, titleRes: Int, initial: Double, onPick: (Double) -> Unit) {
+    fun showAmountInput(context: Context, title: String, initial: Double, onPick: (Double) -> Unit) {
         context.showLedgerPicker { close ->
-            AmountPanel(context.getString(titleRes), initial, close, allowZero = false, save = onPick)
+            AmountPanel(title, initial, close, allowZero = false, save = onPick)
         }
     }
 

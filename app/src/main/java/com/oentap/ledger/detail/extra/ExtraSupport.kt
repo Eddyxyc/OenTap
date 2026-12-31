@@ -19,7 +19,7 @@ import com.oentap.ledger.data.entity.CategoryEntity
 import com.oentap.ledger.data.entity.CurrencyEntity
 import com.oentap.ledger.data.entity.DetailEntity
 import com.oentap.ledger.data.entity.SubCategoryEntity
-import com.oentap.ledger.data.repo.LedgerRepository
+import com.oentap.ledger.account.AccountRepository
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.util.Calendar
@@ -159,8 +159,11 @@ internal object ExtraDb {
 
     /** 重算账户余额（明细变更后必须调用）。 */
     suspend fun recompute(db: AppDatabase, accountIds: Collection<Long>) {
-        val repository = LedgerRepository(db)
-        accountIds.filter { it > 0L }.distinct().forEach { repository.recomputeAccountBalance(it) }
+        val ids = accountIds.filter { it > 0L }.distinct()
+        if (ids.isEmpty()) return
+        val repository = AccountRepository(db)
+        val balances = repository.balances()
+        ids.forEach { repository.updateBalance(it, balances[it] ?: 0.0) }
     }
 
     suspend fun accounts(db: AppDatabase): List<AccountEntity> = db.accountDao().all()
@@ -184,8 +187,12 @@ internal object ExtraDetail {
         if (detail.currency == bookCurrency) detail.amount else detail.currencyAmount
 
     /** 「本币」已退款金额。 */
-    fun baseRefund(detail: DetailEntity, bookCurrency: Int): Double =
-        if (detail.currency == bookCurrency) detail.refundAmount else detail.refundCurrencyAmount
+    fun baseRefund(detail: DetailEntity, bookCurrency: Int): Double {
+        if (detail.currency == bookCurrency) return detail.refundAmount.takeIf { it > 0 } ?: detail.refundCurrencyAmount
+        if (detail.refundCurrencyAmount > 0.0 || detail.amount <= 0.0) return detail.refundCurrencyAmount
+        // 旧导入记录只有本位币退款总额，按原交易的换算比例还原原币金额。
+        return ExtraRounding.round(detail.refundAmount * currencyAmount(detail) / detail.amount)
+    }
 
     /** 剩余可退（本币口径）。 */
     fun remaining(detail: DetailEntity, bookCurrency: Int): Double =
