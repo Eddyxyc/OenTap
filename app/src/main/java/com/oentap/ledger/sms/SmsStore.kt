@@ -3,13 +3,17 @@ package com.oentap.ledger.sms
 import android.content.Context
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import com.oentap.ledger.auto.AutoDuplicates
 import com.oentap.ledger.auto.parser.ParserModel
 import com.oentap.ledger.auto.parser.SmsParser
 import com.oentap.ledger.data.AppDatabase
 import com.oentap.ledger.data.entity.AppConfigEntity
 import com.oentap.ledger.data.entity.ConfigEntity
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import androidx.room.withTransaction
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 
 /**
  * 一条已接收的短信（原版 entity/SmsEntity，额外带一份解析快照，供列表直接展示解析结果）。
@@ -31,7 +35,9 @@ data class SmsRecord(
     /** 发送方号码（原版 SmsEntity 没存，用于「号码过滤」与列表展示） */
     var address: String? = null,
     /** 解析状态，见 [SmsStore.PARSE_NONE] / [SmsStore.PARSE_OK] / [SmsStore.PARSE_FAIL] */
-    var parseState: Int = SmsStore.PARSE_NONE
+    var parseState: Int = SmsStore.PARSE_NONE,
+    var currencyCode: String? = null,
+    var detailId: Long = 0L
 )
 
 /**
@@ -60,16 +66,15 @@ object SmsStore {
 
     private val gson = Gson()
 
-    private val mutex = Mutex()
-
     private val listType = object : TypeToken<List<SmsRecord>>() {}.type
 
     // ---- 记录读写 ----
 
     /** 全部记录，最新在前。 */
-    suspend fun list(context: Context): List<SmsRecord> = mutex.withLock { read(context) }
+    suspend fun list(context: Context): List<SmsRecord> = read(context)
 
-    suspend fun unreadCount(context: Context): Int = list(context).count { !it.read }
+    fun changes(context: Context) = AppDatabase.get(context).appConfigDao()
+        .observe(KEY_SMS_LIST).distinctUntilChanged().map(::decode).flowOn(Dispatchers.Default)
 
     /**
      * 追加一条短信并解析一次（原版 SmsBroadcastReceiver.a + SmsActivity.f0.f）。
@@ -95,49 +100,67 @@ object SmsStore {
         )
         fillParseState(record)
         if (applyFilter && record.parseState != PARSE_OK) return null
-        mutex.withLock {
+        return AppDatabase.get(context).withTransaction {
             val rows = read(context).toMutableList()
-            record.id = (rows.maxOfOrNull { it.id } ?: 0L) + 1L
+            rows.firstOrNull {
+                it.content == record.content && it.time == record.time && it.address == record.address
+            }?.let { return@withTransaction it }
+            record.id = maxOf(System.currentTimeMillis(), (rows.maxOfOrNull { it.id } ?: 0L) + 1L)
             rows.add(0, record)
             write(context, rows.take(MAX_COUNT))
+            record
         }
-        return record
     }
 
-    suspend fun markRead(context: Context, id: Long) {
-        mutex.withLock {
-            val rows = read(context).toMutableList()
-            val index = rows.indexOfFirst { it.id == id }
-            if (index < 0) return@withLock
-            val item = rows[index]
-            if (item.read) return@withLock
-            rows[index] = item.copy(read = true)
-            write(context, rows)
+    suspend fun source(context: Context, model: ParserModel): SmsRecord? {
+        if (model.smsId <= 0L) return null
+        return read(context).firstOrNull { it.id == model.smsId && it.time == model.smsReceivedAt }
+    }
+
+    /** 与明细、草稿共用 Room 事务。点开或取消确认时仍保留待处理状态。 */
+    suspend fun handled(context: Context, model: ParserModel, detailId: Long, replaced: Set<Long> = emptySet()) {
+        if (model.smsId <= 0L && replaced.isEmpty() && model.shop.isNullOrBlank()) return
+        AppDatabase.get(context).withTransaction {
+            val rows = read(context)
+            val source = rows.firstOrNull { it.id == model.smsId && it.time == model.smsReceivedAt }
+            val updated = rows.map { item ->
+                // 面板打开期间重复送达的短信也跟随这一笔处理，保留其它已入账的关联。
+                val related = item.detailId == 0L && item.amount == model.entity.amount &&
+                    (item.content == source?.content || !model.shop.isNullOrBlank()) &&
+                    parse(item)?.let { AutoDuplicates.sameSource(it, model) } == true
+                if (item === source || item.detailId in replaced || related) {
+                    item.copy(read = true, detailId = detailId)
+                } else item
+            }
+            if (updated != rows) write(context, updated)
         }
     }
 
     suspend fun markAllRead(context: Context) {
-        mutex.withLock {
+        AppDatabase.get(context).withTransaction {
             val rows = read(context)
-            if (rows.none { !it.read }) return@withLock
+            if (rows.none { !it.read }) return@withTransaction
             write(context, rows.map { if (it.read) it else it.copy(read = true) })
         }
     }
 
     suspend fun delete(context: Context, id: Long) {
-        mutex.withLock {
+        AppDatabase.get(context).withTransaction {
             write(context, read(context).filterNot { it.id == id })
         }
     }
 
     suspend fun clear(context: Context) {
-        mutex.withLock { write(context, emptyList()) }
+        AppDatabase.get(context).withTransaction { write(context, emptyList()) }
     }
 
     // ---- 解析 ----
 
     /** 解析短信正文（复用自动记账模块的短信规则），识别不了返回 null。 */
-    fun parse(record: SmsRecord): ParserModel? = SmsParser.parse(record.content, time = record.time)
+    fun parse(record: SmsRecord): ParserModel? = SmsParser.parse(record.content, time = record.time)?.apply {
+        smsId = record.id
+        smsReceivedAt = record.time
+    }
 
     /** 把解析结果写进记录快照。 */
     fun fillParseState(record: SmsRecord) {
@@ -151,6 +174,7 @@ object SmsStore {
         record.amount = model.entity.amount
         record.detailType = model.entity.detailType
         record.channel = model.channel
+        record.currencyCode = model.currencyCode
     }
 
     // ---- 短信过滤（原版 ConfigEntity.smsFilter，设置页 setting/auto/SmsFilterActivity）----
@@ -206,8 +230,11 @@ object SmsStore {
 
     // ---- JSON 存取 ----
 
-    private suspend fun read(context: Context): List<SmsRecord> {
-        val raw = AppDatabase.get(context).appConfigDao().get(KEY_SMS_LIST) ?: return emptyList()
+    private suspend fun read(context: Context): List<SmsRecord> =
+        decode(AppDatabase.get(context).appConfigDao().get(KEY_SMS_LIST))
+
+    private fun decode(raw: String?): List<SmsRecord> {
+        if (raw.isNullOrBlank()) return emptyList()
         return try {
             gson.fromJson<List<SmsRecord>?>(raw, listType) ?: emptyList()
         } catch (e: Exception) {

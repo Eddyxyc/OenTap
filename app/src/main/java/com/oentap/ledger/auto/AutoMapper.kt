@@ -1,5 +1,6 @@
 package com.oentap.ledger.auto
 
+import androidx.room.withTransaction
 import com.oentap.ledger.auto.data.AutoDao
 import com.oentap.ledger.auto.data.AutoSettings
 import com.oentap.ledger.auto.parser.PageText
@@ -9,6 +10,7 @@ import com.oentap.ledger.data.AppDatabase
 import com.oentap.ledger.data.repo.bookIdMatches
 import com.oentap.ledger.data.entity.AccountBookEntity
 import com.oentap.ledger.data.entity.AccountEntity
+import com.oentap.ledger.data.entity.AppConfigEntity
 import com.oentap.ledger.data.entity.AutoAccountMapEntity
 import com.oentap.ledger.data.entity.AutoBookMapEntity
 import com.oentap.ledger.data.entity.AutoMemberMapEntity
@@ -18,24 +20,16 @@ import com.oentap.ledger.data.entity.AutoTagMapEntity
 import com.oentap.ledger.data.entity.AutoTypeMapEntity
 import com.oentap.ledger.data.entity.CategoryEntity
 import com.oentap.ledger.data.entity.DetailEntity
-import com.oentap.ledger.data.entity.MemberEntity
 import com.oentap.ledger.data.entity.ShopEntity
 import com.oentap.ledger.data.entity.SubCategoryEntity
 import com.oentap.ledger.data.entity.TagEntity
 import com.oentap.ledger.data.entity.TagGroupEntity
+import com.oentap.ledger.main.entry.MultiAccountEntry
 import java.util.Calendar
 
 /**
- * 解析结果 → 真实明细的映射（原版 a4.e 的 e/o/p/q/r/s + d4.b 的账本/备注/成员处理）。
- *
- * 规则要点（与原版一一对应）：
- * - 账户：映射表 → 同名账户 → 归一化同名 → 名称包含 → 设置里的默认账户；
- * - 类别：映射表 → 商户关键词匹配小类 → 账本默认类别 → 该类型第一个小类；
- * - 账本：设置「当前账本 / 同商户记忆 / 指定账本」；
- * - 角色/商家/标签：按设置选择「同商户记忆上次所选」或「账本默认」；
- * - 备注：商户或商品说明 / 空 / 同商户记忆上次所填。
- *
- * 保存成功后由 [saveMappings] 回写映射表（原版 a4.c），实现「同商户记忆」。
+ * 按目标账本将解析结果匹配为待确认明细。账户或分类有歧义时留空，等用户选择。
+ * 完成入账后由 [saveMappings] 记住选择。
  */
 class AutoMapper(
     private val context: android.content.Context,
@@ -61,19 +55,30 @@ class AutoMapper(
      *
      * @throws IllegalStateException 数据库上下文缺失
      */
-    suspend fun buildEntity(model: ParserModel): DetailEntity {
+    suspend fun buildEntity(
+        model: ParserModel,
+        targetBook: AccountBookEntity? = null,
+        detailType: Int = model.entity.detailType.coerceIn(DetailEntity.TYPE_SPEEDING, DetailEntity.TYPE_BORROW)
+    ): DetailEntity {
         val parsed = model.entity
-        val book = resolveBook(model.shop)
-        val detailType = parsed.detailType.coerceIn(0, 2)
+        val book = targetBook ?: resolveBook(model.shop)
         val (category, itemType) = resolveType(book, detailType, model.shop, parsed.time)
-        val account = resolveAccount(book.id, model.account)
-        val account2 = if (detailType == 2) resolveAccount(book.id, model.account2, fallback = false) else null
+        val twoAccounts = detailType == DetailEntity.TYPE_TRANSFER || detailType == DetailEntity.TYPE_BORROW
+        val account = if (model.multiAccount.isNullOrEmpty()) {
+            resolveAccount(book.id, autoAccountText(model, detailType, itemType?.name, false),
+                fallback = !twoAccounts, borrow = requiresBorrowAccount(detailType, itemType?.name, false))
+        } else null
+        val account2 = if (twoAccounts) {
+            resolveAccount(book.id, autoAccountText(model, detailType, itemType?.name, true),
+                fallback = false, borrow = requiresBorrowAccount(detailType, itemType?.name, true))
+                ?.takeUnless { it.id == account?.id }
+        } else null
 
         var remark = parsed.remark ?: model.shop
         when (settings.remarkMode) {
             REMARK_EMPTY -> remark = null
             REMARK_MEMORY -> {
-                val shop = model.shop
+                val shop = model.shop?.trim()
                 if (!shop.isNullOrEmpty()) {
                     val mapped = dao.remarkMaps(shop, 1).firstOrNull()?.remark
                     if (!mapped.isNullOrEmpty()) remark = mapped
@@ -84,13 +89,14 @@ class AutoMapper(
 
         val amount = PageText.round2(Math.abs(parsed.amount))
         var accountAmount = amount
-        if (model.handlingFee > 0.0 && model.outIncludeHandlingFee) {
+        if (detailType == DetailEntity.TYPE_TRANSFER && model.handlingFee > 0.0 && model.outIncludeHandlingFee) {
             accountAmount = PageText.round2(amount + model.handlingFee)
         }
 
         val tagIds = resolveTags(book, model)
         val memberIds = resolveMembers(book, model.shop)
-        val shop = resolveShop(book, model.shop)
+        val shopText = model.shop?.trim()?.takeIf { it.isNotEmpty() && settings.shopMode == SHOP_MEMORY && !twoAccounts }
+        val shop = shopText?.let { resolveShop(book, it) }
 
         val tagNames = tagIds.mapNotNull { id -> db.tagDao().find(id)?.name }
         return DetailEntity(
@@ -104,15 +110,14 @@ class AutoMapper(
             account2Id = account2?.id ?: 0L,
             time = if (parsed.time > 0L) parsed.time else System.currentTimeMillis(),
             amount = amount,
+            currency = if (model.bankMessage || model.smsId > 0) 0 else book.currency,
+            currencyAmount = amount,
             accountAmount = accountAmount,
-            accountAmount2 = amount,
-            preferentialAmount = PageText.round2(Math.abs(parsed.preferentialAmount)),
+            accountAmount2 = if (twoAccounts) amount else 0.0,
+            preferentialAmount = if (detailType == DetailEntity.TYPE_SPEEDING) PageText.round2(Math.abs(parsed.preferentialAmount)) else 0.0,
             remark = remark,
             shopId = shop?.id ?: 0L,
-            // 原版只把「匹配到的商家」写进 shopName（c3/h.java:694 detailEntity.shopName =
-            // shop.getTarget().name），未匹配时为空，商家文本只留在 remark 里；
-            // 面板的商家 chip 也按 shop.getTarget() 显示（AutoWidget.java:922-928）。
-            shopName = shop?.name,
+            shopName = shop?.name ?: shopText,
             tagIds = tagIds,
             tagName = tagNames.takeIf { it.isNotEmpty() }?.joinToString(","),
             memberIds = memberIds,
@@ -122,10 +127,15 @@ class AutoMapper(
         )
     }
 
-    /** 手选的分类不再按商家或用餐时段重新推断。失效的选择留在草稿箱。 */
-    suspend fun restoreSelection(selection: DetailEntity, model: ParserModel): DetailEntity? {
+    /** 保存前按数据库中的最新归属复核面板选择，同时处理打开面板后账户或分类被删的情况。 */
+    suspend fun restoreSelection(
+        selection: DetailEntity,
+        model: ParserModel,
+        multi: List<MultiAccountEntry> = emptyList()
+    ): DetailEntity? {
         val book = db.accountBookDao().find(selection.bookId) ?: return null
         val type = selection.detailType
+        if (selection.accountId <= 0L || type !in DetailEntity.TYPE_SPEEDING..DetailEntity.TYPE_BORROW) return null
         val category = db.categoryDao().find(selection.typeId)?.takeIf {
             !it.isDelete && it.detailType == type && bookIdMatches(it.bookId, book.id)
         } ?: return null
@@ -135,18 +145,36 @@ class AutoMapper(
                     bookIdMatches(it.bookId, book.id)
             } ?: return null
         }
-        val account = if (selection.accountId == 0L) resolveAccount(book.id, model.account)
-            else db.accountDao().find(selection.accountId)
-        if (account == null || !isAccountUsable(account, book.id)) return null
+        if (type == DetailEntity.TYPE_BORROW && sub?.name !in BORROW_TYPES) return null
+        val borrowFirst = requiresBorrowAccount(type, sub?.name, false)
+        val sourceIds = multi.map { it.accountId }.ifEmpty { listOf(selection.accountId) }
+        if (selection.accountId != sourceIds.first() || sourceIds.distinct().size != sourceIds.size) return null
+        if (sourceIds.any { !isAccountUsable(db.accountDao().find(it), book.id, borrowFirst) }) return null
         if (type == DetailEntity.TYPE_TRANSFER || type == DetailEntity.TYPE_BORROW) {
             val second = db.accountDao().find(selection.account2Id)
-            if (!isAccountUsable(second, book.id) || account.id == selection.account2Id) return null
+            val borrowSecond = requiresBorrowAccount(type, sub?.name, true)
+            if (!isAccountUsable(second, book.id, borrowSecond) || selection.account2Id in sourceIds) return null
+        }
+        val shop = if (selection.shopId > 0L) {
+            db.shopDao().find(selection.shopId)?.takeIf { !it.isDelete && bookIdMatches(it.bookId, book.id) }
+                ?: return null
+        } else null
+        val tags = selection.tagIds.distinct().map { id ->
+            db.tagDao().find(id)?.takeIf { !it.isDelete && bookIdMatches(it.bookId, book.id) } ?: return null
+        }
+        for (id in selection.memberIds) {
+            val member = db.memberDao().find(id) ?: return null
+            if (member.isDelete || !bookIdMatches(member.bookId, book.id)) return null
         }
         return selection.copy(
             id = 0L,
-            accountId = account.id,
+            time = selection.time.takeIf { it > 0L } ?: model.entity.time,
+            account2Id = if (type == DetailEntity.TYPE_TRANSFER || type == DetailEntity.TYPE_BORROW) selection.account2Id else 0L,
             typeName = category.name,
             itemTypeName = sub?.name,
+            shopName = shop?.name ?: selection.shopName,
+            tagIds = tags.map { it.id },
+            tagName = tags.takeIf { it.isNotEmpty() }?.joinToString(",") { it.name },
             lastUpdateTime = System.currentTimeMillis()
         )
     }
@@ -163,61 +191,56 @@ class AutoMapper(
         }
         if (mode == 0L) return current
         if (shop.isNullOrEmpty()) return current
-        val mapped = dao.bookMap(shop) ?: return current
+        val mapped = dao.bookMap(shop.trim()) ?: return current
         return books.firstOrNull { it.id == mapped.bookId } ?: current
     }
 
     // ---- 账户 ----
 
-    /** 主账户可以在文本缺失时采用默认账户；转入、退款等明确指定的账户不回退到默认账户。 */
-    suspend fun resolveAccount(bookId: Long, text: String?, fallback: Boolean = true): AccountEntity? {
-        if (!text.isNullOrBlank()) {
-            val key = text.trim()
-            val mapped = dao.accountMap(key)
-            if (mapped != null) {
-                val account = db.accountDao().find(mapped.accountId)
-                if (isAccountUsable(account, bookId)) return account
-            }
-            val accounts = db.accountDao().all().filter { isAccountUsable(it, bookId) }
-            accounts.firstOrNull { it.name == key }?.let { return it }
-            val normalized = normalizeName(key)
-            accounts.firstOrNull { normalizeName(it.name) == normalized }?.let { return it }
-            accounts.filter { it.name.length >= 2 && key.contains(it.name) }
-                .maxByOrNull { it.name.length }
-                ?.let { return it }
-            val tail = Regex("""(?:\D|^)(\d{4})(?!\d)""").find(key)?.groupValues?.get(1)
-            if (tail != null) {
-                accounts.filter { it.cardNum?.trim()?.takeLast(4) == tail }.singleOrNull()?.let { return it }
-            }
+    /** 只有缺少账户文本的单账户收支，才使用用户设置的默认账户。 */
+    suspend fun resolveAccount(
+        bookId: Long,
+        text: String?,
+        fallback: Boolean = true,
+        borrow: Boolean = false
+    ): AccountEntity? {
+        if (text.isNullOrBlank()) {
+            val id = settings.defaultAccountId
+            if (borrow || !fallback || id <= 0L) return null
+            return db.accountDao().find(id)?.takeIf { isAccountUsable(it, bookId) }
         }
-        if (!fallback) return null
-        val defaultId = settings.defaultAccountId
-        if (defaultId > 0L) {
-            val account = db.accountDao().find(defaultId)
-            if (isAccountUsable(account, bookId)) return account
-        }
-        return null
+        val key = text.trim()
+        val accounts = db.accountDao().all().filter { isAccountUsable(it, bookId, borrow) }
+        val memory = accountMemory(bookId, key, accounts)
+        return AutoAccountMatcher(key).match(accounts, memory.selected?.accountId, memory.legacyId)
     }
 
-    private fun isAccountUsable(account: AccountEntity?, bookId: Long): Boolean {
-        if (account == null || account.isDelete) return false
-        if (account.type == AccountEntity.TYPE_BORROW) return false
-        if (account.books.isNotEmpty() && !account.books.contains(bookId)) return false
-        return true
+    private data class AccountMemory(val selected: AutoAccountMapEntity?, val legacyId: Long?)
+
+    private suspend fun accountMemory(bookId: Long, key: String, available: List<AccountEntity>): AccountMemory {
+        var legacyId: Long? = null
+        for (row in dao.accountMaps(key)) {
+            if (available.none { it.id == row.accountId }) continue
+            val scope = db.appConfigDao().get(accountScopeKey(row.id))
+            if (scope == accountScope(bookId, row)) return AccountMemory(row, legacyId)
+            if (scope == null && legacyId == null) legacyId = row.accountId
+        }
+        return AccountMemory(null, legacyId)
     }
 
-    private fun normalizeName(name: String): String = name
-        .replace(" ", "")
-        .replace("（", "(")
-        .replace("）", ")")
-        .removeSuffix("的")
-        .trim()
+    // 账户可跨账本共享。保留映射表原文，同时记录手选所在账本和行内容，避免恢复旧备份后复用 ID。
+    private fun accountScopeKey(id: Long) = "auto_account_book_$id"
+
+    private fun accountScope(bookId: Long, row: AutoAccountMapEntity) =
+        "$bookId:${row.accountId}:${row.useTime}:${row.text}"
 
     /** 直接入账和草稿确认前的共同检查；组合账户由确认面板补全和校验。 */
     fun isReadyToSave(entity: DetailEntity, model: ParserModel): Boolean {
         if (entity.typeId <= 0L || entity.accountId <= 0L) return false
-        if (model.multiAccount?.isNotEmpty() == true) return false
-        if (entity.amount <= 0.0 || entity.accountAmount <= 0.0) return false
+        if (!model.multiAccount.isNullOrEmpty() || !model.currencyCode.isNullOrBlank()) return false
+        if (!entity.amount.isFinite() || !entity.accountAmount.isFinite() ||
+            entity.amount <= 0.0 || entity.accountAmount <= 0.0) return false
+        if (entity.detailType == DetailEntity.TYPE_BORROW && entity.itemTypeName !in BORROW_TYPES) return false
         if (entity.detailType == DetailEntity.TYPE_TRANSFER || entity.detailType == DetailEntity.TYPE_BORROW) {
             return entity.account2Id > 0L && entity.account2Id != entity.accountId
         }
@@ -233,8 +256,7 @@ class AutoMapper(
         shop: String?,
         time: Long
     ): Pair<CategoryEntity?, SubCategoryEntity?> {
-        val categories = db.categoryDao().all()
-            .filter { bookIdMatches(it.bookId, book.id) && it.detailType == detailType && !it.isDelete }
+        val categories = db.categoryDao().list(detailType).filter { bookIdMatches(it.bookId, book.id) }
         val categoryById = categories.associateBy { it.id }
         val subCategories = db.subCategoryDao().all().filter {
             bookIdMatches(it.bookId, book.id) && it.detailType == detailType &&
@@ -246,41 +268,34 @@ class AutoMapper(
             return categoryById[sub.categoryId] to sub
         }
 
-        // 1) 同商户记忆
-        if (!shop.isNullOrBlank()) {
-            val mapped = dao.typeMap(shop)
-            if (mapped != null) {
-                val sub = subCategories.firstOrNull { it.id == mapped.itemTypeId }
-                if (sub != null) {
-                    return pairOf(maybeAdjustMeal(sub, subCategories, detailType, time))
+        val key = shop?.trim().orEmpty()
+        val inferred = inferSubcategory(key, subCategories)
+        if (key.isNotEmpty()) {
+            val mapped = dao.typeMap(key, book.id, detailType)
+            val sub = subCategories.firstOrNull { it.id == mapped?.itemTypeId }
+            if (mapped != null && sub != null) {
+                // 旧版把第一个支出分类（通常为早餐）当成匹配结果，又把它保存成记忆。
+                val mayBeFallback = sub.name in MEAL_NAMES && inferred?.name !in MEAL_NAMES
+                if (!mayBeFallback || db.appConfigDao().get(mealKey(mapped.id)) == mealChoice(mapped)) {
+                    return pairOf(sub)
                 }
             }
-            val semantic = semanticTypeNames(shop).firstNotNullOfOrNull { name ->
-                subCategories.firstOrNull { it.name == name }
-            }
-            if (semantic != null) {
-                return pairOf(maybeAdjustMeal(semantic, subCategories, detailType, time))
-            }
-            // 2) 商户文本里包含小类名（原版 utils.e.c 的关键词匹配）
-            val matched = subCategories
-                .filter { it.name.length >= 2 && shop.contains(it.name) }
-                .maxByOrNull { it.name.length }
-            if (matched != null) return pairOf(maybeAdjustMeal(matched, subCategories, detailType, time))
         }
-
-        // 3) 账本默认类别
-        val defaultId = if (detailType == 0) book.defSpeeding else if (detailType == 1) book.defIncome else 0L
-        if (defaultId > 0L) {
-            val sub = subCategories.firstOrNull { it.id == defaultId }
-            if (sub != null) return pairOf(maybeAdjustMeal(sub, subCategories, detailType, time))
+        if (inferred != null) return pairOf(maybeAdjustMeal(inferred, subCategories, detailType, time))
+        val default = when (detailType) {
+            DetailEntity.TYPE_SPEEDING -> subCategories.find { it.id == book.defSpeeding }
+            DetailEntity.TYPE_INCOME -> subCategories.find { it.id == book.defIncome }
+            DetailEntity.TYPE_TRANSFER -> subCategories.find { it.name == "账户互转" }
+            DetailEntity.TYPE_BORROW -> subCategories.find { it.name == "借入" }
+            else -> null
         }
-        // 4) 该类型第一个小类
-        val first = subCategories.minByOrNull { it.order }
-        if (first != null) return pairOf(maybeAdjustMeal(first, subCategories, detailType, time))
-        // 5) 没有小类时退回一级分类
-        val category = categories.minByOrNull { it.order }
-        return category to null
+        if (default != null) return pairOf(default)
+        return categories.singleOrNull { it.name == key } to null
     }
+
+    private fun mealKey(id: Long) = "auto_chosen_meal_$id"
+
+    private fun mealChoice(row: AutoTypeMapEntity) = "${row.itemTypeId}:${row.useTime}:${row.text}"
 
     /** 原版 a4.e.n：早/午/晚餐、夜宵按时间换类别。 */
     private fun maybeAdjustMeal(
@@ -305,12 +320,14 @@ class AutoMapper(
 
     // ---- 商家 / 标签 / 角色 ----
 
-    private suspend fun resolveShop(book: AccountBookEntity, shopText: String?): ShopEntity? {
-        if (settings.shopMode != SHOP_MEMORY || shopText.isNullOrBlank()) return null
-        val mapped = dao.shopMap(shopText) ?: return null
-        val shop = db.shopDao().find(mapped.shopId) ?: return null
-        if (shop.isDelete || shop.bookId != book.id) return null
-        return shop
+    private suspend fun resolveShop(book: AccountBookEntity, shopText: String): ShopEntity? {
+        val mapped = dao.shopMap(shopText, book.id)
+        if (mapped != null) return db.shopDao().find(mapped.shopId)?.takeIf {
+            !it.isDelete && bookIdMatches(it.bookId, book.id)
+        }
+        return db.shopDao().all().singleOrNull {
+            bookIdMatches(it.bookId, book.id) && it.name.trim() == shopText
+        }
     }
 
     /** 原版 a4.e.r：交易渠道标签 + 同商户标签映射。 */
@@ -320,55 +337,53 @@ class AutoMapper(
         if (settings.channelTag && !channel.isNullOrEmpty()) {
             tags.add(ensureChannelTag(book.id, channel))
         }
-        val shopName = model.shop
+        val shopName = model.shop?.trim()
         if (settings.tagMode == TAG_MEMORY && !shopName.isNullOrBlank()) {
-            val mapped = dao.tagMap(shopName)
-            if (mapped != null) {
-                mapped.tagIds.forEach { id ->
-                    val tag = db.tagDao().find(id)
-                    if (tag != null && !tag.isDelete && tag.bookId == book.id && !tags.contains(id)) {
-                        tags.add(id)
-                    }
-                }
+            val mappings = dao.tagMaps(shopName)
+            if (mappings.isNotEmpty()) {
+                val available = tagIdsForBook(book.id)
+                val mapped = mappings.firstOrNull { it.tagIds.any(available::contains) }
+                tags.addAll(mapped?.tagIds.orEmpty().filter(available::contains))
             }
         }
-        return tags
+        return tags.distinct()
     }
+
+    private suspend fun tagIdsForBook(bookId: Long) = db.tagDao().all()
+        .filter { bookIdMatches(it.bookId, bookId) }.mapTo(mutableSetOf()) { it.id }
 
     /** 原版 a4.e.p：同商户角色映射，否则账本默认角色。 */
     suspend fun resolveMembers(book: AccountBookEntity, shopText: String?): List<Long> {
-        val members = db.memberDao().all().filter { it.bookId == book.id && !it.isDelete }
+        val members = db.memberDao().all().filter { bookIdMatches(it.bookId, book.id) }
         if (settings.memberMode == MEMBER_MEMORY && !shopText.isNullOrBlank()) {
-            val mapped = dao.memberMap(shopText)
-            if (mapped != null) {
-                val valid = mapped.memberIds.mapNotNull { id -> members.firstOrNull { it.id == id } }
-                if (valid.isNotEmpty()) return valid.map { it.id }
-            }
+            val memberIds = members.mapTo(mutableSetOf()) { it.id }
+            val mapped = dao.memberMaps(shopText.trim()).firstOrNull { it.memberIds.any(memberIds::contains) }
+            if (mapped != null) return mapped.memberIds.filter(memberIds::contains).distinct()
         }
         val default = members.firstOrNull { it.isDefault } ?: members.firstOrNull()
         return listOfNotNull(default?.id)
     }
 
-    private suspend fun ensureChannelTag(bookId: Long, channel: String): Long {
+    private suspend fun ensureChannelTag(bookId: Long, channel: String): Long = db.withTransaction {
         val groups = db.tagGroupDao().all()
-        val group = groups.firstOrNull { it.bookId == bookId && it.name == CHANNEL_TAG_GROUP && !it.isDelete }
+        val group = groups.firstOrNull { bookIdMatches(it.bookId, bookId) && it.name == CHANNEL_TAG_GROUP }
             ?: run {
                 val id = db.tagGroupDao().insert(TagGroupEntity(bookId = bookId, name = CHANNEL_TAG_GROUP))
                 TagGroupEntity(id = id, bookId = bookId, name = CHANNEL_TAG_GROUP)
             }
         val tags = db.tagDao().all()
         val existing = tags.firstOrNull {
-            it.bookId == bookId && it.groupId == group.id && it.name == channel && !it.isDelete
+            bookIdMatches(it.bookId, bookId) && it.groupId == group.id && it.name == channel
         }
-        if (existing != null) return existing.id
+        if (existing != null) return@withTransaction existing.id
         val entity = TagEntity(bookId = bookId, groupId = group.id, name = channel)
-        return db.tagDao().insert(entity)
+        db.tagDao().insert(entity)
     }
 
     /** 「交易渠道」分组下的标签 id（回写映射表时要排除，原版 a4.c 同样排除）。 */
     suspend fun channelTagIds(bookId: Long): Set<Long> {
         val group = db.tagGroupDao().all()
-            .firstOrNull { it.bookId == bookId && it.name == CHANNEL_TAG_GROUP && !it.isDelete }
+            .firstOrNull { bookIdMatches(it.bookId, bookId) && it.name == CHANNEL_TAG_GROUP }
             ?: return emptySet()
         return db.tagDao().all()
             .filter { it.groupId == group.id && !it.isDelete }
@@ -378,109 +393,118 @@ class AutoMapper(
 
     // ---------------- 保存后回写映射（原版 a4.c）----------------
 
-    suspend fun saveMappings(model: ParserModel, entity: DetailEntity) {
+    suspend fun saveMappings(
+        model: ParserModel,
+        entity: DetailEntity,
+        multi: List<MultiAccountEntry> = emptyList()
+    ) = db.withTransaction<Unit> {
         val now = System.currentTimeMillis()
-        // 账户
-        saveAccountMapping(model.account, entity.accountId)
-        if (entity.detailType == 2) {
-            saveAccountMapping(model.account2, entity.account2Id)
+        val type = entity.detailType
+        val firstBorrow = requiresBorrowAccount(type, entity.itemTypeName, false)
+        if (multi.isNotEmpty()) {
+            for ((text, id) in comboMappings(model.multiAccount.orEmpty(), multi)) {
+                saveAccountMapping(entity.bookId, text, id, firstBorrow)
+            }
+        } else if (model.multiAccount.isNullOrEmpty()) {
+            val text = autoAccountText(model, type, entity.itemTypeName, false)
+            saveAccountMapping(entity.bookId, text, entity.accountId, firstBorrow)
         }
-        val shop = model.shop
-        if (shop.isNullOrBlank()) return
-
-        // 类别（使用默认类别时不写入，避免污染映射）
-        if (entity.detailType == 0 || entity.detailType == 1) {
-            val book = db.accountBookDao().find(entity.bookId)
-            val defaultTypeId = when (entity.detailType) {
-                0 -> book?.defSpeeding ?: 0L
-                else -> book?.defIncome ?: 0L
-            }
-            if (entity.itemTypeId > 0L && entity.itemTypeId != defaultTypeId) {
-                val old = dao.typeMap(shop)
-                if (old == null || old.itemTypeId != entity.itemTypeId) {
-                    dao.saveTypeMap(
-                        AutoTypeMapEntity(
-                            id = old?.id ?: 0L,
-                            text = shop,
-                            itemTypeId = entity.itemTypeId,
-                            useTime = now
-                        )
-                    )
-                }
-            }
+        if (type == DetailEntity.TYPE_TRANSFER || type == DetailEntity.TYPE_BORROW) {
+            val text = autoAccountText(model, type, entity.itemTypeName, true)
+            val secondBorrow = requiresBorrowAccount(type, entity.itemTypeName, true)
+            saveAccountMapping(entity.bookId, text, entity.account2Id, secondBorrow)
         }
 
-        // 备注（同商户保留最近 5 条）
-        val remark = entity.remark
-        if (!remark.isNullOrBlank() && remark != shop) {
+        val shop = model.shop?.trim()?.takeIf { it.isNotEmpty() } ?: return@withTransaction
+        saveTypeMapping(shop, entity, now)
+        val remark = entity.remark?.trim()
+        if (!remark.isNullOrBlank() && remark != shop && remark != model.entity.remark?.trim()) {
             val old = dao.remarkMap(shop, remark)
-            dao.saveRemarkMap(
-                AutoRemarkMapEntity(
-                    id = old?.id ?: 0L,
-                    text = shop,
-                    remark = remark,
-                    useTime = now
-                )
-            )
+            dao.saveRemarkMap(AutoRemarkMapEntity(old?.id ?: 0L, shop, remark, now))
             trimRemarkMaps(shop)
         }
 
-        // 账本
         val bookMap = dao.bookMap(shop)
-        if (bookMap == null) {
-            dao.saveBookMap(AutoBookMapEntity(text = shop, bookId = entity.bookId, useTime = now))
-        } else if (bookMap.bookId != entity.bookId) {
-            dao.saveBookMap(bookMap.copy(bookId = entity.bookId, useTime = now))
+        if (bookMap?.bookId != entity.bookId) {
+            dao.saveBookMap(AutoBookMapEntity(bookMap?.id ?: 0L, shop, entity.bookId, now))
         }
-
-        // 标签（排除交易渠道）
-        val channelTags = channelTagIds(entity.bookId)
-        val tagIds = entity.tagIds.filter { !channelTags.contains(it) }.distinct()
-        val tagMap = dao.tagMap(shop)
-        if (tagIds.isEmpty()) {
-            if (tagMap != null) dao.deleteTagMap(shop)
-        } else if (tagMap == null) {
-            dao.saveTagMap(AutoTagMapEntity(text = shop, tagIds = tagIds, useTime = now))
-        } else if (tagMap.tagIds != tagIds) {
-            dao.saveTagMap(tagMap.copy(tagIds = tagIds, useTime = now))
+        if (settings.tagMode == TAG_MEMORY) saveTagMapping(shop, entity, now)
+        if (type == DetailEntity.TYPE_SPEEDING || type == DetailEntity.TYPE_INCOME) {
+            if (settings.shopMode == SHOP_MEMORY) saveShopMapping(shop, entity, now)
+            if (settings.memberMode == MEMBER_MEMORY) saveMemberMapping(shop, entity, now)
         }
+    }
 
-        // 商家
-        val shopMap = dao.shopMap(shop)
-        if (entity.shopId > 0L) {
-            if (shopMap == null) {
-                dao.saveShopMap(AutoShopMapEntity(text = shop, shopId = entity.shopId, useTime = now))
-            } else if (shopMap.shopId != entity.shopId) {
-                dao.saveShopMap(shopMap.copy(shopId = entity.shopId, useTime = now))
-            }
-        } else if (shopMap != null) {
-            dao.deleteShopMap(shop)
+    private suspend fun saveAccountMapping(bookId: Long, text: String?, accountId: Long, borrow: Boolean) {
+        if (text.isNullOrBlank() || accountId <= 0L) return
+        val key = text.trim()
+        val accounts = db.accountDao().all().filter { isAccountUsable(it, bookId, borrow) }
+        val account = accounts.find { it.id == accountId } ?: return
+        val matcher = AutoAccountMatcher(key)
+        if (!matcher.compatible(account)) return
+        val memory = accountMemory(bookId, key, accounts)
+        if (matcher.match(accounts, memory.selected?.accountId, memory.legacyId)?.id == accountId) return
+        val row = AutoAccountMapEntity(memory.selected?.id ?: 0L, key, accountId, System.currentTimeMillis())
+        val id = dao.saveAccountMap(row)
+        db.appConfigDao().put(AppConfigEntity(accountScopeKey(id), accountScope(bookId, row)))
+    }
+
+    private suspend fun saveTypeMapping(shop: String, entity: DetailEntity, now: Long) {
+        val book = db.accountBookDao().find(entity.bookId) ?: return
+        val type = entity.detailType
+        val old = dao.typeMap(shop, book.id, type)
+        val defaultId = when (type) {
+            DetailEntity.TYPE_SPEEDING -> book.defSpeeding
+            DetailEntity.TYPE_INCOME -> book.defIncome
+            else -> 0L
         }
+        if (entity.itemTypeId == 0L || entity.itemTypeId == defaultId) {
+            if (old != null) dao.deleteTypeMap(old.id)
+            return
+        }
+        // 只记录对推断结果的修正，避免把自动匹配当作用户偏好。
+        if (resolveType(book, type, shop, entity.time).second?.id == entity.itemTypeId) return
+        val row = AutoTypeMapEntity(old?.id ?: 0L, shop, entity.itemTypeId, now)
+        val id = dao.saveTypeMap(row)
+        if (entity.itemTypeName in MEAL_NAMES) {
+            db.appConfigDao().put(AppConfigEntity(mealKey(id), mealChoice(row)))
+        }
+    }
 
-        // 角色（只有一个默认角色时不记）
-        if (settings.memberMode == MEMBER_MEMORY) {
-            val members = entity.memberIds
-            val singleDefault = members.size == 1 &&
-                (db.memberDao().find(members[0])?.isDefault == true)
-            val memberMap = dao.memberMap(shop)
-            if (members.isEmpty() || singleDefault) {
-                if (memberMap != null) dao.deleteMemberMap(shop)
-            } else if (memberMap == null) {
-                dao.saveMemberMap(AutoMemberMapEntity(text = shop, memberIds = members, useTime = now))
-            } else if (memberMap.memberIds != members) {
-                dao.saveMemberMap(memberMap.copy(memberIds = members, useTime = now))
+    private suspend fun saveTagMapping(shop: String, entity: DetailEntity, now: Long) {
+        val mappings = dao.tagMaps(shop)
+        if (mappings.isEmpty() && entity.tagIds.isEmpty()) return
+        val available = tagIdsForBook(entity.bookId)
+        val old = mappings.firstOrNull { it.tagIds.any(available::contains) }
+        val channels = channelTagIds(entity.bookId)
+        val ids = entity.tagIds.filter { it in available && it !in channels }.distinct()
+        if (ids.isEmpty()) {
+            if (old != null) dao.deleteTagMap(old.id)
+        } else if (old?.tagIds != ids) {
+            dao.saveTagMap(AutoTagMapEntity(old?.id ?: 0L, shop, ids, now))
+        }
+    }
+
+    private suspend fun saveShopMapping(shop: String, entity: DetailEntity, now: Long) {
+        val old = dao.shopMap(shop, entity.bookId)
+        if (entity.shopId == 0L) {
+            if (old != null) dao.deleteShopMap(old.id)
+        } else if (old?.shopId != entity.shopId) {
+            val target = db.shopDao().find(entity.shopId) ?: return
+            if (!target.isDelete && bookIdMatches(target.bookId, entity.bookId)) {
+                dao.saveShopMap(AutoShopMapEntity(old?.id ?: 0L, shop, entity.shopId, now))
             }
         }
     }
 
-    private suspend fun saveAccountMapping(text: String?, accountId: Long) {
-        if (text.isNullOrBlank() || accountId <= 0L) return
-        val key = text.trim()
-        val old = dao.accountMap(key)
-        if (old == null) {
-            dao.saveAccountMap(AutoAccountMapEntity(text = key, accountId = accountId, useTime = System.currentTimeMillis()))
-        } else if (old.accountId != accountId) {
-            dao.saveAccountMap(old.copy(accountId = accountId, useTime = System.currentTimeMillis()))
+    private suspend fun saveMemberMapping(shop: String, entity: DetailEntity, now: Long) {
+        val members = db.memberDao().all().filter { bookIdMatches(it.bookId, entity.bookId) }.associateBy { it.id }
+        val ids = entity.memberIds.filter(members::containsKey).distinct()
+        val old = dao.memberMaps(shop).firstOrNull { it.memberIds.any(members::containsKey) }
+        if (ids.isEmpty() || ids.size == 1 && members[ids.first()]?.isDefault == true) {
+            if (old != null) dao.deleteMemberMap(old.id)
+        } else if (old?.memberIds != ids) {
+            dao.saveMemberMap(AutoMemberMapEntity(old?.id ?: 0L, shop, ids, now))
         }
     }
 
@@ -504,8 +528,12 @@ class AutoMapper(
         const val TAG_MEMORY = 0
 
         private val MEAL_NAMES = setOf("早餐", "午餐", "晚餐", "夜宵")
+        private val BORROW_TYPES = setOf("借入", "借出", "还款", "收款")
 
         private val SEMANTIC_TYPES = listOf(
+            listOf("超市", "便利店", "商超", "日用品", "百货商店", "杂货店") to "生活用品",
+            listOf("生鲜", "菜市场", "菜场", "买菜", "蔬菜") to "买菜原料",
+            listOf("餐厅", "饭店", "面馆", "快餐", "餐饮") to "午餐",
             listOf("药房", "药店", "药品") to "医疗药品",
             listOf("铁路", "12306", "火车票") to "火车",
             listOf("ETC", "高速公路", "过路费") to "过路过桥",
@@ -520,9 +548,24 @@ class AutoMapper(
             listOf("电费", "水费", "燃气费", "供电局", "自来水") to "水电燃气",
             listOf("话费", "中国移动", "中国联通", "中国电信") to "话费",
             listOf("工资", "薪资", "代发") to "工资薪水",
+            listOf("退款", "退货", "退回款") to "退款返款",
+            listOf("信用卡还款", "信用还款", "花呗还款", "白条还款") to "信用还款",
+            listOf("红包", "礼金") to "礼金红包",
             listOf("报销") to "报销款",
             listOf("利息", "结息") to "利息"
         )
+
+        internal fun inferSubcategory(shop: String, candidates: List<SubCategoryEntity>): SubCategoryEntity? {
+            if (shop.isBlank()) return null
+            val matches = candidates.filter { it.name.length >= 2 && shop.contains(it.name) }
+            if (matches.isNotEmpty()) {
+                val longest = matches.maxOf { it.name.length }
+                return matches.singleOrNull { it.name.length == longest }
+            }
+            return semanticTypeNames(shop).firstNotNullOfOrNull { name ->
+                candidates.singleOrNull { it.name == name }
+            }
+        }
 
         private fun semanticTypeNames(shop: String): List<String> = SEMANTIC_TYPES
             .filter { (keywords, _) -> keywords.any { shop.contains(it, ignoreCase = true) } }

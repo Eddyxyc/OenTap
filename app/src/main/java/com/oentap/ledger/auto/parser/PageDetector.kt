@@ -31,22 +31,9 @@ object PageDetector {
     private val WX_LQT_TRANSFER_UI =
         "com.tencent.mm.plugin.wallet.balance.ui.lqt.WalletLqtSaveFetchUI"
 
-    /** 支付宝支付结果/收银台页面。 */
-    private val ALI_PAY_CLASSES = setOf(
-        "com.alipay.android.msp.ui.views.MspContainerActivity",
-        "com.alipay.android.msp.ui.views.MspUniRenderActivity",
-        "com.alipay.android.phone.discovery.envelope.get.SnsCouponDetailActivity"
-    )
-
-    /** 支付宝碰一下（原版 a4.a.z）。 */
-    private val ALI_NFC_CLASSES = setOf(
-        "com.alipay.android.phone.businesscommon.ucdp.nfc.activity.NResPageActivity",
-        "com.alipay.android.phone.nfcpay.ui.NfcPayActivity"
-    )
-
-    private val UNION_PAY_CLASSES = setOf(
-        "com.unionpay.activity.payment.UPActivityScan",
-        "com.unionpay.activity.payment.UPActivityPaymentQrCodeOut"
+    private val jdCashiers = setOf(
+        "com.jd.lib.cashier.complete.view.CashierCompleteActivity",
+        "com.jingdong.app.mall.bundle.cashierfinish.view.CashierUserContentCompleteActivity"
     )
 
     /**
@@ -59,10 +46,16 @@ object PageDetector {
     fun detect(pkg: String, cls: String?, texts: List<String>, config: AutoSourceConfig): Int {
         if (texts.isEmpty()) return PageKind.NONE
         if (config.isWechat(pkg)) return detectWechat(cls, texts)
-        if (texts.any { rejectedState.containsMatchIn(it) }) return PageKind.NONE
-        if (pkg == AutoSourceConfig.PKG_ALI || pkg == AutoSourceConfig.PKG_WSBANK) return detectAlipay(cls, texts)
-        if (pkg == AutoSourceConfig.PKG_YSF) return detectUnionPay(cls, texts)
-        return detectOrder(pkg, texts)
+        // 碰一下成功页可能仍包含优惠计算或上一帧的安全支付提示。只忽略这两个独立节点。
+        val alipay = pkg == AutoSourceConfig.PKG_ALI || pkg == AutoSourceConfig.PKG_WSBANK
+        val confirmed = alipay && PageText.hasAny(texts, "支付成功", "付款成功", "免密支付成功", "碰一下支付成功")
+        for (line in texts) {
+            if (confirmed && line.trimEnd('.', '…') in alipayProgress) continue
+            if (rejectedState.containsMatchIn(line)) return PageKind.NONE
+        }
+        if (alipay) return detectAlipay(texts, confirmed)
+        if (pkg == AutoSourceConfig.PKG_YSF) return detectUnionPay(texts)
+        return detectOrder(pkg, cls, texts)
     }
 
     // ---- 微信 ----
@@ -111,58 +104,23 @@ object PageDetector {
         return if (complete && resultPage) PageKind.WX_PAY else PageKind.NONE
     }
 
+    private val alipayProgress = setOf("计算中", "安全支付中")
     private val rejectedState = Regex(
-        "待付款|待支付|等待付款|等待支付|等待买家付款|未付款|未支付|未完成支付|支付中|计算中|支付失败|付款失败|交易失败|" +
-            "还款失败|转账失败|退款失败|提现失败|充值失败|已取消|交易取消|交易关闭|订单关闭|已关闭|已撤销|已作废|" +
-            "确认付款|确认支付|确认交易|立即支付|立即付款|退款中|退款申请中|退款处理中|支付密码|验证码|待收款"
+        "待付款|待支付|等待付款|等待支付|等待买家付款|未付款|未支付|未完成支付|支付中|计算中|付款中|正在付款|" +
+            "(支付|付款|交易|还款|转账|转钱|退款|提现|充值|扣款|存银行|充钱包)(失败|未成功|未完成|取消|已取消|处理中)|" +
+            "已取消|交易关闭|订单关闭|已关闭|已撤销|已作废|退款中|退款申请中|已申请退款|提现发起成功|转出中|" +
+            "银行处理中|正在校验|人脸检测中|转账中|预计到账|等待银行处理|" +
+            "确认付款|确认支付|确认交易|立即支付|立即付款|支付密码|验证码|待收款|等待收款|预授权冻结"
     )
 
     // ---- 支付宝 ----
 
-    private fun detectAlipay(cls: String?, texts: List<String>): Int {
-        if (PageText.hasAny(texts, "转账成功", "还款成功", "收款成功", "退款成功", "转入成功", "转出成功")) {
-            return if (isAlipayBill(texts)) PageKind.ALI_BILL else PageKind.ALI_PAY
-        }
-        if (isAlipayNfc(cls, texts)) return PageKind.ALI_PAY
-        if (isAlipayPay(cls, texts)) return PageKind.ALI_PAY
+    private fun detectAlipay(texts: List<String>, confirmed: Boolean): Int {
         if (isAlipayBill(texts)) return PageKind.ALI_BILL
+        // 收银台、付款码和 NFC 的 Activity 在交易完成前也会出现。
+        if (confirmed || PageText.hasAny(texts, "交易成功", "转账成功", "还款成功", "收款成功", "退款成功",
+                "转入成功", "转出成功", "提现成功", "充值成功", "支付完成", "已付款", "已支付")) return PageKind.ALI_PAY
         return PageKind.NONE
-    }
-
-    /** 原版 a4.a.z：碰一下支付。 */
-    private fun isAlipayNfc(cls: String?, texts: List<String>): Boolean {
-        if (cls != null && ALI_NFC_CLASSES.contains(cls)) return true
-        if (PageText.contains(texts, "碰一下") && PageText.contains(texts, "安全支付中")) return true
-        return PageText.has(texts, "支付成功") && PageText.has(texts, "计算中")
-    }
-
-    /** 原版 a4.a.A：支付宝支付界面。 */
-    private fun isAlipayPay(cls: String?, texts: List<String>): Boolean {
-        if (cls == "com.alipay.android.msp.ui.views.MspContainerActivity" &&
-            PageText.has(texts, "计算中")
-        ) {
-            return false
-        }
-        if (cls != null && ALI_PAY_CLASSES.contains(cls)) return true
-        if (PageText.has(texts, "支付成功") &&
-            (PageText.hasAny(texts, "交易方式", "付款方式", "碰一下立减")) &&
-            PageText.has(texts, "完成")
-        ) {
-            return true
-        }
-        if (PageText.has(texts, "完成") &&
-            (PageText.has(texts, "提现成功") || PageText.contains(texts, "转出中，提现申请已提交")) &&
-            PageText.contains(texts, "提现金额")
-        ) {
-            return true
-        }
-        if ((PageText.has(texts, "向商家付钱") || PageText.has(texts, "向商家付款")) &&
-            (PageText.has(texts, "点击可查看付款码数字") || PageText.has(texts, "二维码收款"))
-        ) {
-            return true
-        }
-        return PageText.has(texts, "还款信用卡") && PageText.has(texts, "还款金额") &&
-            PageText.contains(texts, "银行处理中")
     }
 
     /** 原版 a4.a.w：支付宝/网商银行账单详情。 */
@@ -186,25 +144,20 @@ object PageDetector {
 
     // ---- 云闪付 ----
 
-    private fun detectUnionPay(cls: String?, texts: List<String>): Int {
+    private fun detectUnionPay(texts: List<String>): Int {
         if (isUnionBill(texts)) return PageKind.UNION_BILL
-        if (isUnionPay(cls, texts)) return PageKind.UNION_PAY
+        if (PageText.hasAny(texts, "支付成功", "付款成功", "转账成功", "交易成功", "收款成功", "退款成功")) {
+            return PageKind.UNION_PAY
+        }
         return PageKind.NONE
-    }
-
-    /** 原版 a4.f.H：云闪付支付界面。 */
-    private fun isUnionPay(cls: String?, texts: List<String>): Boolean {
-        if (cls != null && UNION_PAY_CLASSES.contains(cls)) return true
-        if (PageText.has(texts, "支付成功") && PageText.has(texts, "付款方式")) return true
-        return PageText.has(texts, "订单信息") && PageText.has(texts, "付款方式") &&
-            PageText.containsAny(texts, "¥", "￥")
     }
 
     /** 原版 a4.f.C：云闪付账单详情。 */
     private fun isUnionBill(texts: List<String>): Boolean {
-        if (PageText.hasAny(texts, "订单详情", "交易详情", "账单详情", "云闪付交易详情", "银联交易详情")) {
+        if (PageText.hasAny(texts, "交易详情", "账单详情", "云闪付交易详情", "银联交易详情")) {
             return true
         }
+        if ("订单详情" in texts && PageText.hasAny(texts, "已支付", "交易成功", "实付金额", "支付时间")) return true
         if (PageText.has(texts, "当前状态") && PageText.contains(texts, "金额") &&
             PageText.contains(texts, "时间")
         ) {
@@ -223,32 +176,37 @@ object PageDetector {
         return PageText.has(texts, "转出成功") && PageText.has(texts, "创建时间")
     }
 
-    private fun detectOrder(pkg: String, texts: List<String>): Int {
-        val paid = PageText.containsAny(texts, "支付成功", "付款成功", "交易成功", "购买成功", "还款成功",
-            "退款成功", "退款到账", "已付款", "已支付", "交易完成", "实付金额", "实付款", "订单实付")
+    private fun detectOrder(pkg: String, cls: String?, texts: List<String>): Int {
+        val paid = PageText.hasAny(texts, "支付成功", "付款成功", "交易成功", "购买成功", "还款成功", "自动扣款成功",
+            "退款成功", "退款到账", "已退款", "已付款", "已支付", "交易完成", "交易已完成", "支付完成", "已全额退款")
         val bill = PageText.hasAny(texts, "交易详情", "账单详情", "账单信息", "支付详情", "还款详情")
         val order = PageText.has(texts, "订单详情")
-        if (order && !paid && !bill) return PageKind.NONE
+        val finalAmount = PageText.hasAny(texts, "实付金额", "实付款", "订单实付", "实付")
+        val paidOrder = paid || (order || "支付时间" in texts) && finalAmount
         return when (pkg) {
             AutoSourceConfig.PKG_MT, AutoSourceConfig.PKG_MTWM,
             AutoSourceConfig.PKG_MTYX, AutoSourceConfig.PKG_DZDP -> when {
-                PageText.hasAny(texts, "订单跟踪", "美团钱包") || PageText.contains(texts, "钱包小秘书") -> PageKind.NONE
-                bill || paid || (PageText.has(texts, "交易类型") && PageText.containsAll(texts, "单号", "时间")) -> PageKind.MT_BILL
+                "订单跟踪" in texts || texts.firstOrNull() == "美团钱包" || PageText.contains(texts, "钱包小秘书") -> PageKind.NONE
+                bill || paidOrder || PageText.hasAny(texts, "亲友支付成功", "先用后付自动扣款成功") ||
+                    (PageText.has(texts, "交易类型") && PageText.containsAll(texts, "单号", "时间")) -> PageKind.MT_BILL
                 else -> PageKind.NONE
             }
             AutoSourceConfig.PKG_JD, AutoSourceConfig.PKG_JDJR, AutoSourceConfig.PKG_JDWM -> when {
-                bill || PageText.hasAll(texts, "创建时间", "订单编号") -> PageKind.JD_BILL
-                paid -> PageKind.JD_PAY
+                bill || !order && (PageText.hasAny(texts, "对此订单有疑问", "对此账单有疑问") ||
+                    PageText.hasAll(texts, "创建时间", "订单编号") && finalAmount) -> PageKind.JD_BILL
+                paidOrder || cls in jdCashiers && PageText.hasAll(texts, "下单成功", "查看订单") &&
+                    PageText.hasAny(texts, "实付款", "实付金额", "白条付款", "白条支付") -> PageKind.JD_PAY
                 else -> PageKind.NONE
             }
-            AutoSourceConfig.PKG_PDD -> if (bill || paid || PageText.hasAny(texts, "充值成功", "提现发起成功", "提现成功")) {
+            AutoSourceConfig.PKG_PDD -> if (bill || paidOrder || PageText.hasAny(texts, "充值成功", "提现成功")) {
                 PageKind.PDD_BILL
             } else PageKind.NONE
             AutoSourceConfig.PKG_DY, AutoSourceConfig.PKG_DYJS, AutoSourceConfig.PKG_DYHS,
             AutoSourceConfig.PKG_DYSC, AutoSourceConfig.PKG_DSS -> when {
                 PageText.contains(texts, "收益兑换") -> PageKind.NONE
-                bill || PageText.hasAny(texts, "消费详情", "赔付详情", "充值详情", "申请电子交易凭证") -> PageKind.DY_BILL
-                paid -> PageKind.DY_PAY
+                bill || PageText.hasAny(texts, "消费详情", "赔付详情", "充值详情", "申请电子交易凭证") ||
+                    PageText.hasAll(texts, "退款详情", "退款时间") || PageText.startsWith(texts, "对账单有疑问") -> PageKind.DY_BILL
+                paidOrder -> PageKind.DY_PAY
                 else -> PageKind.NONE
             }
             AutoSourceConfig.PKG_DCEP -> when {
@@ -256,7 +214,7 @@ object PageDetector {
                 paid || PageText.hasAny(texts, "充钱包成功", "存银行成功", "转钱成功") -> PageKind.DCEP_PAY
                 else -> PageKind.NONE
             }
-            AutoSourceConfig.PKG_TB, AutoSourceConfig.PKG_TM -> if (paid) PageKind.TB_PAY else PageKind.NONE
+            AutoSourceConfig.PKG_TB, AutoSourceConfig.PKG_TM -> if (paidOrder) PageKind.TB_PAY else PageKind.NONE
             else -> PageKind.NONE
         }
     }

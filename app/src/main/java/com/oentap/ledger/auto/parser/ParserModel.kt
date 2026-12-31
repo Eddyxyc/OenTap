@@ -1,6 +1,7 @@
 package com.oentap.ledger.auto.parser
 
 import com.oentap.ledger.data.entity.DetailEntity
+import com.oentap.ledger.main.entry.MultiAccountEntry
 
 /**
  * 页面类型（数值与原版 AutoService/自动记账页识别编号保持一致）：
@@ -62,6 +63,24 @@ class ParserModel {
 
     /** 渠道名（原版 AutoConfig.getAppName(pkg)，如「微信」「支付宝」）。 */
     var channel: String? = null
+
+    var currencyCode: String? = null
+    // 银行短信和通知未标明外币时，金额按人民币处理。
+    var bankMessage: Boolean = false
+
+    // 短信接收时间和正文中的交易时间可能不同，保留来源用于完成处理和重放查重。
+    var smsId: Long = 0L
+    var smsReceivedAt: Long = 0L
+    var draftId: Long = 0L
+
+    // 面板切换宿主或暂存时保留用户选择，原始识别结果继续用于匹配。
+    var selection: DetailEntity? = null
+    var selectedAccounts: List<MultiAccountEntry>? = null
+    var selectedCurrency: Int? = null
+
+    // 仅对用户在重复提示里明确操作过的这一笔生效。
+    var acceptedDuplicateId: Long = 0L
+    var replaceVersions: Map<Long, Long>? = null
 
     /** 付款账户文本 */
     var account: String? = null

@@ -28,6 +28,7 @@
 -keep class com.oentap.ledger.auto.parser.ParserModel { <fields>; <init>(...); }
 -keep class com.oentap.ledger.auto.parser.AutoDraftModel { <fields>; <init>(...); }
 -keep class com.oentap.ledger.auto.parser.MultiAccountItem { <fields>; <init>(...); }
+-keep class com.oentap.ledger.main.entry.MultiAccountEntry { <fields>; <init>(...); }
 -keep class com.oentap.ledger.auto.parser.ParsedDetail { <fields>; <init>(...); }
 -keep class com.oentap.ledger.budget.cycle.CycleDetailModel { <fields>; <init>(...); }
 -keep class com.oentap.ledger.detail.extra.InstallmentItem { <fields>; <init>(...); }

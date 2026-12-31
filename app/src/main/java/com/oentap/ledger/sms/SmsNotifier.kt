@@ -9,7 +9,6 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.oentap.ledger.R
-import com.oentap.ledger.auto.AutoConfirmHost
 
 /**
  * 短信账单的通知（原版 `setting/auto/service/SmsDialogReceiver` 的入口：点通知进短信列表）。
@@ -43,7 +42,7 @@ object SmsNotifier {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val amountText = if (record.amount > 0.0) {
-            com.oentap.ledger.core.util.AmountUtils.grouped(record.amount)
+            record.currencyCode?.plus(" ").orEmpty() + com.oentap.ledger.core.util.AmountUtils.grouped(record.amount)
         } else {
             ""
         }

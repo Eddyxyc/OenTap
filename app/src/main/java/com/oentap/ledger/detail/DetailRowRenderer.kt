@@ -239,7 +239,7 @@ class DetailRowRenderer(
         }
         if (settings.itemShowRemark && !settings.itemRemarkSingle) {
             val remark = remarkText(detail)
-            if (remark.isNotEmpty()) parts.add(remark)
+            if (remark.isNotEmpty() && remark !in parts) parts.add(remark)
         }
         return parts.joinToString(" · ")
     }

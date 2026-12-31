@@ -162,9 +162,9 @@ object PageText {
  * MM/dd HH:mm、HH:mm(:ss)、yyyyMMddHHmm、yyyyMMdd（- 与 . 分隔符等价于 /）。
  *
  * 规则与原版一致：
- * - 没写年份 → 用当前年份；
- * - 解析出来只有日期（时分秒全 0）→ 用 [reference] 的时分秒；
- * - 结果比当前时间晚 1 天以上 → 减一年（跨年场景）。
+ * - 日期缺失的部分以 [reference] 为准；
+ * - 只给出日期时沿用参考时刻，明确的午夜时间保留为 00:00；
+ * - 省略年份且结果比参考时间晚 1 天以上时回退一年。
  */
 object AutoDateParser {
 
@@ -178,41 +178,44 @@ object AutoDateParser {
             .replace("-", "/")
         if (raw.isEmpty()) return 0L
 
-        val result = tryPatterns(raw) ?: return 0L
+        val ref = Calendar.getInstance().apply {
+            timeInMillis = reference.takeIf { it > 0L } ?: System.currentTimeMillis()
+        }
+        val result = tryPatterns(raw, ref) ?: return 0L
         if (result <= 0L) return 0L
 
         val calendar = Calendar.getInstance()
         calendar.timeInMillis = result
-        if (calendar.get(Calendar.HOUR_OF_DAY) == 0 &&
-            calendar.get(Calendar.MINUTE) == 0 &&
-            calendar.get(Calendar.SECOND) == 0
-        ) {
-            val ref = Calendar.getInstance()
-            ref.timeInMillis = if (reference > 0L) reference else System.currentTimeMillis()
+        val compact = raw.all(Char::isDigit)
+        val dateOnly = if (compact) raw.length == 8 && raw.startsWith("20") else ':' !in raw && '点' !in raw
+        if (dateOnly) {
             calendar.set(Calendar.HOUR_OF_DAY, ref.get(Calendar.HOUR_OF_DAY))
             calendar.set(Calendar.MINUTE, ref.get(Calendar.MINUTE))
             calendar.set(Calendar.SECOND, ref.get(Calendar.SECOND))
         }
-        if (calendar.timeInMillis > System.currentTimeMillis() + 86400000L) {
+        val hasYear = '年' in raw || raw.count { it == '/' } == 2 || compact && (dateOnly || raw.length >= 12)
+        if (!hasYear && calendar.timeInMillis > ref.timeInMillis + 86400000L) {
             calendar.add(Calendar.YEAR, -1)
         }
         return calendar.timeInMillis
     }
 
-    private fun tryPatterns(raw: String): Long? {
-        val year = Calendar.getInstance().get(Calendar.YEAR)
+    private fun tryPatterns(raw: String, reference: Calendar): Long? {
+        val year = reference.get(Calendar.YEAR)
         val candidates = mutableListOf<Pair<String, String>>()
 
         when {
-            raw.contains("年") -> {
-                candidates.add(raw to "yyyy年MM月dd日HH:mm:ss")
-                candidates.add(raw to "yyyy年MM月dd日HH:mm")
-                candidates.add(raw to "yyyy年MM月dd日HH点mm分ss秒")
-                candidates.add(raw to "yyyy年MM月dd日HH点mm分")
-                candidates.add(raw to "yyyy年MM月dd日")
-                if (!raw.startsWith("20") && raw.indexOf("年") == 2) {
-                    candidates.add("20" + raw to "yyyy年MM月dd日HH:mm")
+            raw.contains("月") -> {
+                val stamp = when (raw.indexOf('年')) {
+                    -1 -> year.toString() + "年" + raw
+                    2 -> "20" + raw
+                    else -> raw
                 }
+                candidates.add(stamp to "yyyy年MM月dd日HH:mm:ss")
+                candidates.add(stamp to "yyyy年MM月dd日HH:mm")
+                candidates.add(stamp to "yyyy年MM月dd日HH点mm分ss秒")
+                candidates.add(stamp to "yyyy年MM月dd日HH点mm分")
+                candidates.add(stamp to "yyyy年MM月dd日")
             }
             raw.contains("/") -> {
                 val parts = raw.split("/")
@@ -238,7 +241,8 @@ object AutoDateParser {
                 }
             }
             raw.contains(":") -> {
-                val prefix = year.toString() + "/" + currentMonthDay()
+                val prefix = String.format(Locale.US, "%04d/%02d/%02d", year,
+                    reference.get(Calendar.MONTH) + 1, reference.get(Calendar.DAY_OF_MONTH))
                 candidates.add(prefix + raw to "yyyy/MM/ddHH:mm:ss")
                 candidates.add(prefix + raw to "yyyy/MM/ddHH:mm")
             }
@@ -252,6 +256,7 @@ object AutoDateParser {
             raw.length == 12 && raw.all { it.isDigit() } -> {
                 candidates.add(raw to "yyyyMMddHHmm")
             }
+            raw.length == 14 && raw.all { it.isDigit() } -> candidates.add(raw to "yyyyMMddHHmmss")
         }
 
         for ((value, pattern) in candidates) {
@@ -259,16 +264,6 @@ object AutoDateParser {
             if (parsed > 0L) return parsed
         }
         return null
-    }
-
-    private fun currentMonthDay(): String {
-        val calendar = Calendar.getInstance()
-        return String.format(
-            Locale.US,
-            "%02d/%02d",
-            calendar.get(Calendar.MONTH) + 1,
-            calendar.get(Calendar.DAY_OF_MONTH)
-        )
     }
 
     private fun parseWith(value: String, pattern: String): Long {

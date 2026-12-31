@@ -42,12 +42,11 @@ import com.oentap.ledger.data.entity.ShopEntity
 import com.oentap.ledger.data.entity.SubCategoryEntity
 import com.oentap.ledger.data.entity.TagEntity
 import com.oentap.ledger.data.repo.EntryRepository
-import com.oentap.ledger.data.repo.LedgerRepository
 import com.oentap.ledger.data.repo.bookIdMatches
 import com.oentap.ledger.databinding.AutoConfirmPanelBinding
 import com.oentap.ledger.detail.DetailFormat
 import com.oentap.ledger.detail.extra.ComboSplitter
-import com.oentap.ledger.detail.extra.FeeSplitter
+import com.oentap.ledger.misc.DetailPhotoStore
 import com.oentap.ledger.detail.extra.InstallmentCreateActivity
 import com.oentap.ledger.detail.extra.RefundParams
 import com.oentap.ledger.detail.extra.RefundSearchActivity
@@ -71,7 +70,6 @@ import com.oentap.ledger.ui.RemarkPanel
 import com.oentap.ledger.ui.DatePanel
 import com.oentap.ledger.main.entry.EntryAccounts
 import com.oentap.ledger.ui.LedgerTheme
-import com.oentap.ledger.data.repo.bookIdMatches
 import com.oentap.ledger.data.entity.TagGroupEntity
 import com.oentap.ledger.data.entity.ShopGroupEntity
 import androidx.compose.runtime.Composable
@@ -99,18 +97,12 @@ private class LoadedData(
     val chipConfigs: Map<Int, DetailActionChip.Config>,
     val currencyTable: ExtraCurrencyTable,
     val usedCurrencies: List<ExtraCurrency>,
+    val remarkOptions: List<String>,
     val multiAccounts: List<MultiAccountEntry>,
     val category: CategoryEntity?,
     val subCategory: SubCategoryEntity?,
     val account: AccountEntity?,
     val account2: AccountEntity?
-)
-
-/** 切换 Tab / 账本后重新解析出来的默认值。 */
-private class TypeDefaults(
-    val category: CategoryEntity?,
-    val subCategory: SubCategoryEntity?,
-    val account: AccountEntity?
 )
 
 /**
@@ -121,11 +113,11 @@ private class TypeDefaults(
  * 取消/草稿/保存），选择器统一改为面板内的 auto_confirm_picker 浮层。
  *
  * 与原版一致的交互：
- * - Tab 切换会重置当前 Tab 的类别/账户/报销/优惠等输入（原版 updateDetailType）；
+ * - 支出、收入、转账和借贷分别保留本次选择，切换账本时按目标账本重新匹配；
  * - 常用分类宫格点击直接换类别；类别行可打开两级分类选择；
  * - 账户行选择付款/转出账户，转账时中间箭头可互换两个账户；
  * - chips 支持日期时间、角色、标签、商家、优惠、手续费、利息、还款日、报销、应收应付、统计设置；
- * - 存草稿走 AutoPipeline.saveDraft（原版草稿保存不关闭面板），保存走 AutoPipeline.saveConfirmed；
+ * - 存入草稿后关闭面板，点击草稿时恢复选择供用户编辑；
  * - 取消 = 关闭面板（忽略本条识别结果）。
  */
 class AutoConfirmPanelController(
@@ -134,11 +126,10 @@ class AutoConfirmPanelController(
     private val model: ParserModel,
     private val packageName: String,
     /** 命中重复账单时为那条明细的 id，>0 时面板直接进入「该账单已添加」模式。 */
-    private val existingDetailId: Long = 0L,
+    private var existingDetailId: Long = 0L,
     /** 「打开明细」：宿主负责关面板并以新任务拉起明细编辑页。 */
     private val onOpenExisting: (Long) -> Unit = {},
-    /** 「继续识别 / 删除重记」：宿主关面板后重新弹面板，true 表示先删掉命中的那条明细。 */
-    private val onRestart: (Boolean) -> Unit = {},
+    private val onRestart: () -> Unit = {},
     private val onClosed: () -> Unit
 ) {
 
@@ -148,7 +139,6 @@ class AutoConfirmPanelController(
     private val autoSettings by lazy { AutoSettings.get(context) }
     private val mapper by lazy { AutoMapper(context, db, autoSettings) }
     private val repo by lazy { EntryRepository(db) }
-    private val ledger by lazy { LedgerRepository(db) }
     private val gson by lazy { Gson() }
 
     private val state = EntryState()
@@ -172,9 +162,10 @@ class AutoConfirmPanelController(
     private var currencyId: Int = 0
     private var currencyTable: ExtraCurrencyTable? = null
     private var usedCurrencies: List<ExtraCurrency> = emptyList()
+    private var remarkOptions: List<String> = emptyList()
 
     /** 原版 AutoWidget:179 仅在来源为短信（i10 == 1/2）且未隐藏币种时显示币种 chip。 */
-    private val allowCurrency: Boolean get() = packageName == SmsAuto.SOURCE
+    private val allowCurrency: Boolean get() = packageName == SmsAuto.SOURCE || model.bankMessage || model.currencyCode != null
 
     private var chipDate: DetailActionChip? = null
     private var chipMember: DetailActionChip? = null
@@ -214,15 +205,15 @@ class AutoConfirmPanelController(
         w.layoutCreate.isVisible = true
         w.layoutTip.isVisible = false
         w.tvTip.isVisible = false
-        w.imgCamera.isVisible = false
+        w.imgCamera.setOnClickListener { editPhotos() }
         w.tvRemark.setOnClickListener { showRemarkPicker() }
-        w.imgHistory.setOnClickListener { showRemarkPicker() }
+        w.imgHistory.setOnClickListener { showRemarkHistory() }
         w.tvBook.setOnClickListener { if (!settingsCore.hideBook) showBookPicker() }
         w.layoutType.setOnClickListener { showTypePicker() }
         w.layoutAccount.setOnClickListener { showAccountPicker(false) }
         w.layoutAccount2.setOnClickListener { showAccountPicker(true) }
         w.imgTransfer.setOnClickListener { if (detailType == DetailEntity.TYPE_TRANSFER) swapAccounts() }
-        w.btnCancel.setOnClickListener { close() }
+        w.btnCancel.setOnClickListener { if (!saving) close() }
         w.btnDraft.isVisible = true
         w.btnDraft.setOnClickListener { saveDraft() }
         w.btnSave.setOnClickListener { save() }
@@ -252,7 +243,6 @@ class AutoConfirmPanelController(
             applyAlreadyAddedMode()
         } else {
             setupSheetCollapse()
-            setupChips()
             load()
         }
     }
@@ -304,10 +294,18 @@ class AutoConfirmPanelController(
         }
         w.btnCancel.text = context.getString(R.string.auto_edit_replace)
         w.btnCancel.setTextColor(colorPrimary())
-        w.btnCancel.setOnClickListener { restartWithModel(true) }
+        w.btnCancel.isVisible = false
+        scope.launch {
+            val rows = AutoDuplicates.replaceableRows(db, detailId)
+            if (rows.isNotEmpty()) {
+                val versions = rows.associate { it.id to it.lastUpdateTime }
+                w.btnCancel.setOnClickListener { restartWithModel(versions) }
+                w.btnCancel.isVisible = true
+            }
+        }
         w.btnDraft.isVisible = true
         w.btnDraft.text = context.getString(R.string.auto_create_already_add)
-        w.btnDraft.setOnClickListener { restartWithModel(false) }
+        w.btnDraft.setOnClickListener { restartWithModel() }
         w.btnSave.text = context.getString(R.string.auto_edit_already_add)
         w.btnSave.setOnClickListener { openExisting(detailId) }
         (w.btnSave.layoutParams as? LinearLayout.LayoutParams)?.weight = 2f
@@ -341,32 +339,39 @@ class AutoConfirmPanelController(
         onOpenExisting(detailId)
     }
 
-    private fun restartWithModel(deleteExisting: Boolean) {
+    private fun restartWithModel(replaceVersions: Map<Long, Long>? = null) {
         if (closed) return
+        model.acceptedDuplicateId = existingDetailId
+        model.replaceVersions = replaceVersions
         close()
-        onRestart(deleteExisting)
+        onRestart()
     }
 
     // ---------------------------------------------------------------- 加载
 
-    private fun load() {
+    private fun load(target: AccountBookEntity? = null) {
+        val type = if (target == null) model.selection?.detailType ?: model.entity.detailType else detailType
+        loaded = false
         scope.launch {
             val data = withContext(Dispatchers.IO) {
-                runCatching { loadData() }.getOrNull()
+                runCatching { loadData(target, type.coerceIn(0, 3)) }.getOrNull()
             }
             if (closed) return@launch
             if (data == null) {
+                loaded = book != null
                 showError(context.getString(R.string.auto_confirm_save_failed))
                 return@launch
             }
-            applyLoaded(data)
+            applyLoaded(data, target != null)
         }
     }
 
-    private suspend fun loadData(): LoadedData {
-        val built = mapper.buildEntity(model)
+    private suspend fun loadData(target: AccountBookEntity?, type: Int): LoadedData {
         val books = db.accountBookDao().all()
-        val currentBook = books.firstOrNull { it.id == built.bookId } ?: mapper.currentBook()
+        val saved = model.selection?.takeIf { target == null && books.any { book -> book.id == it.bookId } }
+        val replaceBook = if (model.replaceVersions != null) db.detailDao().findById(model.acceptedDuplicateId)?.bookId else null
+        val currentBook = target ?: books.firstOrNull { it.id == (saved?.bookId ?: replaceBook) } ?: mapper.resolveBook(model.shop)
+        val built = saved?.copy() ?: mapper.buildEntity(model, currentBook, type)
         val categories = db.categoryDao().all()
         val subs = db.subCategoryDao().all()
         val allAccounts = db.accountDao().all()
@@ -375,29 +380,46 @@ class AutoConfirmPanelController(
         val shopList = db.shopDao().all()
         val chipJson = db.configDao().get()?.detailAction
         val currencies = db.currencyDao().all()
-        val type = model.entity.detailType.coerceIn(0, 3)
-        val usable = usableAccountsOf(allAccounts, currentBook.id)
-        val multiAccounts = model.multiAccount?.mapNotNull { item ->
-            val matched = mapper.resolveAccount(currentBook.id, item.name, fallback = false)
+        val bookId = currentBook.id
+        val category = categories.firstOrNull {
+            it.id == built.typeId && !it.isDelete && it.detailType == type && bookIdMatches(it.bookId, bookId)
+        }
+        val subCategory = subs.firstOrNull {
+            it.id == built.itemTypeId && !it.isDelete && it.categoryId == category?.id &&
+                it.detailType == type && bookIdMatches(it.bookId, bookId)
+        }
+        val borrow = requiresBorrowAccount(type, subCategory?.name, false)
+        val restored = if (saved != null) model.selectedAccounts else null
+        val multiAccounts = restored?.filter { entry ->
+            isAccountUsable(allAccounts.firstOrNull { it.id == entry.accountId }, bookId, borrow)
+        } ?: model.multiAccount.orEmpty().mapNotNull { item ->
+            val matched = mapper.resolveAccount(bookId, item.name, fallback = false, borrow = borrow)
             if (matched == null || item.amount <= 0.0) null else MultiAccountEntry(matched.id, item.amount)
-        }.orEmpty()
-        val account = if (model.multiAccount != null) null else {
-            usable.firstOrNull { it.id == built.accountId }
-                ?: mapper.resolveAccount(currentBook.id, model.account)
-                ?: usable.maxByOrNull { it.recentUseData }
+        }.distinctBy { it.accountId }
+        suspend fun account(id: Long, second: Boolean): AccountEntity? {
+            val needsBorrow = requiresBorrowAccount(type, subCategory?.name, second)
+            val text = autoAccountText(model, type, subCategory?.name, second)
+            // 旧版草稿可能把未识别的银行卡保存成了最近使用的现金账户。
+            if (saved != null && restored == null && !text.isNullOrBlank()) {
+                return mapper.resolveAccount(bookId, text, fallback = false, borrow = needsBorrow)
+            }
+            return allAccounts.firstOrNull { it.id == id && isAccountUsable(it, bookId, needsBorrow) }
         }
-        var account2 = if (type == 2 || type == 3) usable.firstOrNull { it.id == built.account2Id } else null
-        if ((type == 2 || type == 3) && account2 != null && account2.id == account?.id) {
-            account2 = usable.firstOrNull { it.id != account?.id }
+        val expectedAccounts = restored?.size ?: model.multiAccount.orEmpty().size
+        val account = if (expectedAccounts == 0) {
+            account(built.accountId, false)
+        } else null
+        val account2 = if (type >= DetailEntity.TYPE_TRANSFER) account(built.account2Id, true)?.takeUnless { other ->
+            other.id == account?.id || multiAccounts.any { it.accountId == other.id }
+        } else null
+        built.memberIds = built.memberIds.filter { id -> memberList.any { it.id == id && !it.isDelete && bookIdMatches(it.bookId, bookId) } }
+        built.tagIds = built.tagIds.filter { id -> tagList.any { it.id == id && !it.isDelete && bookIdMatches(it.bookId, bookId) } }
+        if (built.shopId > 0) {
+            val shop = shopList.firstOrNull { it.id == built.shopId && !it.isDelete && bookIdMatches(it.bookId, bookId) }
+            built.shopId = shop?.id ?: 0L
+            built.shopName = shop?.name
         }
-        if ((type == 2 || type == 3) && account2 == null) {
-            account2 = usable.firstOrNull { it.id != account?.id }
-        }
-        val (category, subCategory) = if (type == DetailEntity.TYPE_BORROW) {
-            mapper.resolveType(currentBook, type, model.shop, built.time)
-        } else {
-            categories.firstOrNull { it.id == built.typeId } to subs.firstOrNull { it.id == built.itemTypeId }
-        }
+        val history = model.shop?.takeIf { it.isNotBlank() }?.let { db.autoDao().remarkMaps(it, 5) }.orEmpty()
         return LoadedData(
             entity = built,
             books = books,
@@ -416,8 +438,10 @@ class AutoConfirmPanelController(
                 currentBook.currency
             ),
             usedCurrencies = currencies
-                .filter { it.use && !it.isDelete }
+                .filter { (it.use || it.code == model.currencyCode) && !it.isDelete }
                 .map { ExtraCurrency(it.id.toInt(), it.name, it.code, it.rate) },
+            remarkOptions = (listOfNotNull(model.entity.remark, model.shop) + history.map { it.remark })
+                .filter(String::isNotBlank).distinct(),
             multiAccounts = multiAccounts,
             category = category,
             subCategory = subCategory,
@@ -426,7 +450,12 @@ class AutoConfirmPanelController(
         )
     }
 
-    private fun applyLoaded(data: LoadedData) {
+    private fun applyLoaded(data: LoadedData, switchingBook: Boolean) {
+        val previous = state.tab()
+        val fee = if (switchingBook) previous.handlingFee else model.handlingFee
+        val includeFee = if (switchingBook) previous.handlingFeeOutInclude else model.outIncludeHandlingFee
+        val interest = if (switchingBook) previous.interest else model.interest
+        state.tabs.forEach { it.reset() }
         book = data.book
         allBooks = data.books
         allCategories = data.categories
@@ -440,13 +469,26 @@ class AutoConfirmPanelController(
         chipConfigs = data.chipConfigs
         currencyTable = data.currencyTable
         usedCurrencies = data.usedCurrencies
-        currencyId = if (allowCurrency) data.entity.currency else 0
+        remarkOptions = data.remarkOptions
         entity = data.entity
-        detailType = model.entity.detailType.coerceIn(0, 3)
+        detailType = entity.detailType.coerceIn(0, 3)
         state.mode = detailType
-        state.time = if (data.entity.time > 0L) data.entity.time else System.currentTimeMillis()
-        state.amountText = if (data.entity.amount > 0.0) AmountUtils.trim(data.entity.amount) else ""
-        state.remark = data.entity.remark.orEmpty()
+        val restoredCurrency = model.selectedCurrency?.takeIf { id ->
+            !switchingBook && model.selection?.bookId == data.book.id && data.currencyTable.all().any { it.id == id }
+        }
+        currencyId = when {
+            restoredCurrency != null -> restoredCurrency
+            model.currencyCode != null -> data.usedCurrencies.firstOrNull { it.code == model.currencyCode }?.id ?: -1
+            allowCurrency -> 0
+            else -> data.book.currency
+        }
+        if (!switchingBook) {
+            state.time = entity.time.takeIf { it > 0 } ?: System.currentTimeMillis()
+            val amount = entity.currencyAmount.takeIf { it > 0 } ?: entity.amount
+            state.amountText = AmountUtils.trim(amount)
+            state.remark = entity.remark.orEmpty()
+            state.images = DetailPhotoStore.readDetail(entity)
+        }
         val tab = state.tab()
         tab.typeId = data.category?.id ?: 0L
         tab.itemTypeId = data.subCategory?.id ?: 0L
@@ -456,7 +498,7 @@ class AutoConfirmPanelController(
         tab.account2Id = data.account2?.id ?: 0L
         tab.multiAccounts = data.multiAccounts.toMutableList()
         state.tagIds = data.entity.tagIds
-        state.tagName = data.entity.tagName.orEmpty()
+        state.tagName = tagNames(state.tagIds)
         state.shopId = data.entity.shopId
         state.shopName = data.entity.shopName.orEmpty()
         tab.memberIds = data.entity.memberIds.ifEmpty {
@@ -464,12 +506,29 @@ class AutoConfirmPanelController(
         }
         tab.memberName = memberNames(tab.memberIds)
         tab.preferentialAmount = data.entity.preferentialAmount
-        tab.handlingFee = model.handlingFee
-        tab.handlingFeeOutInclude = model.outIncludeHandlingFee
-        tab.interest = model.interest
+        tab.handlingFee = fee
+        tab.handlingFeeOutInclude = includeFee
+        tab.interest = interest
+        tab.borrowDate = entity.borrowDate
+        tab.bx = entity.bx
+        tab.isPre = entity.isPre
+        tab.isNotInclude = entity.isNotInclude
+        tab.notIncludeBudget = entity.isReimbursement
         loaded = true
         setupChips()
         renderAll()
+        if (model.replaceVersions != null) {
+            val w = binding.autoWidget
+            w.tvDragTip.isVisible = false
+            w.tvTip.error = false
+            w.tvTip.setText(R.string.auto_edit_replace_tip)
+            w.tvTip.isVisible = true
+        }
+        val restoredCount = model.selectedAccounts?.size?.takeIf { !switchingBook && model.selection?.bookId == data.book.id }
+        val expected = restoredCount ?: model.multiAccount.orEmpty().size
+        if (data.multiAccounts.size < expected) showError("组合支付有账户未匹配，请核对账户和金额")
+        if (currencyId < 0) showError("请为这笔外币账单选择币种并核对汇率")
+        (context as? AutoConfirmActivity)?.onPanelReady()
     }
 
     // ---------------------------------------------------------------- Tab 切换
@@ -482,38 +541,27 @@ class AutoConfirmPanelController(
         if (state.tab().typeId == 0L) applyDefaultsForTab()
     }
 
-    /** 切换 Tab / 账本后按当前账本重新解析类别、账户默认值（原版 updateDetailType 的重解析）。 */
+    /** 类型切换只更新这个标签，已经手选过的字段优先。 */
     private fun applyDefaultsForTab() {
         val type = detailType
         val currentBook = book ?: return
         scope.launch {
-            val defaults = withContext(Dispatchers.IO) {
-                runCatching {
-                    val (category, sub) = mapper.resolveType(currentBook, type, model.shop, state.time)
-                    val account = mapper.resolveAccount(currentBook.id, model.account)
-                    TypeDefaults(category, sub, account)
-                }.getOrNull()
-            }
-            if (closed || type != detailType || book?.id != currentBook.id) return@launch
+            val defaults = withContext(Dispatchers.IO) { mapper.buildEntity(model, currentBook, type) }
+            if (!loaded || closed || type != detailType || book?.id != currentBook.id) return@launch
             val tab = state.tab()
-            // 用户可能已经通过常用分类或选择器完成选择。
             if (tab.typeId == 0L) {
-                tab.typeId = defaults?.category?.id ?: 0L
-                tab.itemTypeId = defaults?.subCategory?.id ?: 0L
-                tab.typeName = defaults?.category?.name.orEmpty()
-                tab.itemTypeName = defaults?.subCategory?.name.orEmpty()
+                tab.typeId = defaults.typeId
+                tab.itemTypeId = defaults.itemTypeId
+                tab.typeName = defaults.typeName.orEmpty()
+                tab.itemTypeName = defaults.itemTypeName.orEmpty()
             }
-            if (tab.accountId == 0L) {
-                tab.accountId = defaults?.account?.id ?: usableAccounts().firstOrNull()?.id ?: 0L
+            if (tab.accountId == 0L) tab.accountId = defaults.accountId
+            if (tab.account2Id == 0L) tab.account2Id = defaults.account2Id
+            if (tab.memberIds.isEmpty()) {
+                tab.memberIds = defaults.memberIds
+                tab.memberName = memberNames(defaults.memberIds)
             }
-            if (tab.accountId == 0L && tab.multiAccounts.isNotEmpty()) {
-                tab.accountId = tab.multiAccounts.first().accountId
-            }
-            val member = defaultMember()
-            if (member != null && tab.memberIds.isEmpty()) {
-                tab.memberIds = listOf(member.id)
-                tab.memberName = member.name
-            }
+            clearIncompatibleAccounts()
             renderAll()
         }
     }
@@ -603,6 +651,7 @@ class AutoConfirmPanelController(
         val account = findAccount(tab.accountId)
         // 原版 AutoWidget:579-584：组合账户时账户行显示「账户名 金额」逐行摘要
         val comboText = ComboSplitter.accountText(tab.multiAccounts.toList(), accountNames())
+        w.tvAccount.maxLines = if (comboText == null) 1 else Int.MAX_VALUE
         if (comboText != null) {
             w.tvAccount.text = comboText
             w.tvAccount.setTextColor(colorPrimary())
@@ -610,11 +659,11 @@ class AutoConfirmPanelController(
             w.imgIcon.isVisible = first != null
             if (first != null) AccountIconBinder.bind(w.imgIcon, first)
         } else {
-            bindAccountText(w.tvAccount, w.imgIcon, account, model.account)
+            bindAccountText(w.tvAccount, w.imgIcon, account, autoAccountText(model, detailType, tab.itemTypeName, false))
         }
         if (detailType == DetailEntity.TYPE_TRANSFER || detailType == DetailEntity.TYPE_BORROW) {
             val account2 = findAccount(tab.account2Id)
-            bindAccountText(w.tvAccount2, w.imgIcon2, account2, model.account2)
+            bindAccountText(w.tvAccount2, w.imgIcon2, account2, autoAccountText(model, detailType, tab.itemTypeName, true))
         }
         updateBalanceTip()
         // 原版 updateAccountText：信用卡 + 支出时展示「分期」chip
@@ -635,7 +684,7 @@ class AutoConfirmPanelController(
             AccountIconBinder.bind(icon, account)
         } else {
             view.text = if (!parsed.isNullOrBlank()) {
-                context.getString(R.string.auto_no_match_account)
+                context.getString(R.string.auto_no_match_account) + " · " + parsed.take(32)
             } else {
                 context.getString(R.string.auto_no_account)
             }
@@ -653,7 +702,10 @@ class AutoConfirmPanelController(
             return
         }
         val account = findAccount(tab.accountId)
-        val amount = baseAmountOf(parseAmount(state.amountText))
+        val input = parseAmount(state.amountText)
+        val amount = if (account != null && currencyId >= 0) {
+            currencyTable?.convert(input, currencyId, account.currency) ?: input
+        } else input
         w.tvAccountBalanceTip.isVisible = autoSettings.balanceTip &&
             detailType != DetailEntity.TYPE_INCOME &&
             account != null &&
@@ -663,6 +715,12 @@ class AutoConfirmPanelController(
 
     private fun renderRemark() {
         binding.autoWidget.tvRemark.text = state.remark
+        val count = state.images.size
+        binding.autoWidget.tvPhoto.isVisible = count > 0
+        binding.autoWidget.tvPhoto.text = count.toString()
+        binding.autoWidget.imgCamera.contentDescription = if (count > 0) {
+            context.getString(R.string.detail_view_photos, count)
+        } else context.getString(R.string.detail_add_photo)
     }
 
     private fun updateCommonTypes() {
@@ -686,7 +744,7 @@ class AutoConfirmPanelController(
     }
 
     private fun onCommonTypeClick(item: CommonTypeItem) {
-        if (closed || saving) return
+        if (!loaded || closed || saving) return
         val category = allCategories.firstOrNull { it.id == item.typeId }
         val sub = allSubs.firstOrNull { it.id == item.itemTypeId }
         if (category == null && item.typeId > 0L) return
@@ -698,7 +756,9 @@ class AutoConfirmPanelController(
     private fun setupChips() {
         val w = binding.autoWidget
         w.chips.removeAllViews()
-        w.chips.buildChips(true, chipConfigs)
+        val foreign = model.currencyCode != null || (allowCurrency && currencyTable?.isBase(currencyId) == false)
+        val configs = if (foreign) chipConfigs + (7 to DetailActionChip.Config(order = -1)) else chipConfigs
+        w.chips.buildChips(true, configs)
         w.chips2.removeAllViews()
         w.chips2.buildChips(true, chipConfigs)
         chipDate = w.chips.chip0
@@ -837,8 +897,8 @@ class AutoConfirmPanelController(
         chipBorrowDate?.setText(borrowDateText(tab))
         chipBorrowDate?.updateTextColor(tab.borrowDate > 0)
         val table = currencyTable
-        chipCurrency?.setText(table?.nameOf(currencyId) ?: ExtraCurrencyTable.RMB.name)
-        chipCurrency?.updateTextColor(currencyId != 0 && table?.isBase(currencyId) == false)
+        chipCurrency?.setText(if (currencyId < 0) "请选择币种" else table?.nameOf(currencyId) ?: ExtraCurrencyTable.RMB.name)
+        chipCurrency?.updateTextColor(table?.isBase(currencyId) == false)
         chipBx?.setText(
             when (tab.bx) {
                 DetailEntity.BX_WAIT -> R.string.bx_wait
@@ -877,7 +937,7 @@ class AutoConfirmPanelController(
         chipHandlingFee?.isVisible = detailType == DetailEntity.TYPE_TRANSFER
         chipInterest?.isVisible = detailType == DetailEntity.TYPE_BORROW && isRepayOrCollect(tab)
         chipBorrowDate?.isVisible = detailType == DetailEntity.TYPE_BORROW && !isRepayOrCollect(tab)
-        chipCurrency?.isVisible = allowCurrency && !s.hideCurrency
+        chipCurrency?.isVisible = allowCurrency && (!s.hideCurrency || model.currencyCode != null || currencyTable?.isBase(currencyId) == false)
         chipBx?.isVisible = detailType == DetailEntity.TYPE_SPEEDING
         chipRefund?.isVisible = false
         chipInstallment?.isVisible = detailType == DetailEntity.TYPE_SPEEDING &&
@@ -929,6 +989,7 @@ class AutoConfirmPanelController(
     // ---------------------------------------------------------------- 选择器浮层
 
     fun dismissPicker(): Boolean {
+        if (saving) return true
         if (!binding.autoConfirmPicker.isVisible) return false
         hidePicker()
         return true
@@ -955,10 +1016,18 @@ class AutoConfirmPanelController(
 
     private fun applyType(category: CategoryEntity?, sub: SubCategoryEntity?) {
         val tab = state.tab()
+        if (detailType == DetailEntity.TYPE_BORROW && tab.multiAccounts.isEmpty() &&
+            requiresBorrowAccount(detailType, tab.itemTypeName, false) != requiresBorrowAccount(detailType, sub?.name, false)
+        ) {
+            val first = tab.accountId
+            tab.accountId = tab.account2Id
+            tab.account2Id = first
+        }
         tab.typeId = category?.id ?: 0L
         tab.typeName = category?.name.orEmpty()
         tab.itemTypeId = sub?.id ?: 0L
         tab.itemTypeName = sub?.name.orEmpty()
+        clearIncompatibleAccounts()
         renderType()
         updateChipVisibility()
         updateAmountColor()
@@ -966,8 +1035,10 @@ class AutoConfirmPanelController(
     }
 
     private fun showAccountPicker(second: Boolean) {
-        val list = usableAccounts()
         val tab = state.tab()
+        val borrow = requiresBorrowAccount(detailType, tab.itemTypeName, second)
+        val list = accounts.filter { isAccountUsable(it, currentBookId(), borrow) }
+            .sortedByDescending { it.recentUseData }
         val total = parseAmount(binding.autoWidget.tvAmount.text.toString())
         fun updateCombo(entries: List<MultiAccountEntry>) {
             tab.multiAccounts = entries.toMutableList()
@@ -1046,6 +1117,17 @@ class AutoConfirmPanelController(
         }
     }
 
+    private fun showRemarkHistory() {
+        val values = (listOf(state.remark) + remarkOptions).filter { it.isNotBlank() }.distinct() + ""
+        val options = values.mapIndexed { i, value -> Choice(i + 1L, value.ifEmpty { "无备注" }) }
+        showChoice {
+            ChoicePanel("同商家备注", options, listOf(values.indexOf(state.remark) + 1L), ::hidePicker) { ids, _ ->
+                state.remark = values[ids.single().toInt() - 1]
+                renderRemark()
+            }
+        }
+    }
+
     private fun showRemarkPicker() {
         showChoice {
             RemarkPanel(state.remark, ::hidePicker) { text ->
@@ -1083,6 +1165,7 @@ class AutoConfirmPanelController(
             ChoicePanel("币种", options, listOf(currencyId.toLong()), ::hidePicker, searchable = true) { ids, _ ->
                 currencyId = ids.single().toInt()
                 renderChips()
+                updateBalanceTip()
             }
         }
     }
@@ -1127,16 +1210,18 @@ class AutoConfirmPanelController(
     }
 
     private fun switchBook(newBook: AccountBookEntity) {
-        book = newBook
-        state.tabs.forEach { it.reset() }
-        renderAll()
-        applyDefaultsForTab()
+        if (!loaded || saving || closed || book?.id == newBook.id) return
+        load(newBook)
     }
 
     // ---------------------------------------------------------------- 保存 / 草稿 / 忽略
 
     private fun save(openInstallment: Boolean = false) {
-        if (saving || closed) return
+        if (!loaded || saving || closed) return
+        if (currencyId < 0) {
+            showError("请先选择币种")
+            return
+        }
         state.amountText = binding.autoWidget.tvAmount.text.toString().trim()
         val amount = parseAmount(state.amountText)
         if (amount <= 0.0) {
@@ -1179,73 +1264,29 @@ class AutoConfirmPanelController(
                 return
             }
         }
+        snapshot()
+        val selected = checkNotNull(model.selection)
         saving = true
         scope.launch {
-            val id = withContext(Dispatchers.IO) {
-                runCatching { savePanelDetail(amount, multi) }.getOrDefault(0L)
+            val result = withContext(Dispatchers.IO) {
+                runCatching { AutoPipeline.saveConfirmed(context, model, selected, multi) }
+                    .onFailure { android.util.Log.w(AutoConfirmHost.TAG, "确认账单失败", it) }.getOrNull()
             }
             saving = false
-            if (id > 0L) {
-                if (openInstallment) {
-                    InstallmentCreateActivity.start(context, id, true)
+            if (closed) return@launch
+            when {
+                result == null -> showError(context.getString(R.string.auto_confirm_save_failed))
+                result.duplicateId > 0L -> {
+                    existingDetailId = result.duplicateId
+                    binding.autoWidget.autoConfirmTip.isVisible = false
+                    applyAlreadyAddedMode()
                 }
-                close()
-            } else {
-                if (!closed) showError(context.getString(R.string.auto_confirm_save_failed))
+                else -> {
+                    if (openInstallment) InstallmentCreateActivity.start(context, result.id, true)
+                    close()
+                }
             }
         }
-    }
-
-    /**
-     * 落库：单账户走「主行 + 手续费/利息衍生行」，组合账户走 ComboSplitter 拆行。
-     * 两条路径都与记账页（DetailCreateActivity）保持同一套口径。
-     */
-    private suspend fun savePanelDetail(amount: Double, multi: List<MultiAccountEntry>): Long {
-        val tab = state.tab()
-        val template = buildSaveEntity(amount)
-        val fee = if (detailType == DetailEntity.TYPE_TRANSFER) tab.handlingFee else 0.0
-        val interest = if (detailType == DetailEntity.TYPE_BORROW && isRepayOrCollect(tab)) tab.interest else 0.0
-        if (multi.isNotEmpty()) {
-            // 原版 AutoWidget:269 → c3.m.k：组合账户按账户拆行，手续费/利息落在第一条容得下的明细
-            val touched = ComboSplitter.save(
-                db = db,
-                template = template,
-                items = multi,
-                fee = fee,
-                outInclude = tab.handlingFeeOutInclude,
-                interest = interest
-            )
-            touched.forEach { ledger.recomputeAccountBalance(it) }
-            AutoPipeline.saveComboConfirmed(context, model, template)
-            return 1L
-        }
-        // 原版 c3.i：主行只记本金，手续费/补贴/利息各自拆成独立明细
-        val split = FeeSplitter.adjustAmounts(
-            db = db,
-            bookId = template.bookId,
-            amount = template.amount,
-            currency = template.currency,
-            currencyAmount = template.currencyAmount,
-            accountAmount = template.accountAmount,
-            accountAmount2 = template.accountAmount2,
-            accountId = template.accountId,
-            account2Id = template.account2Id,
-            fee = fee,
-            outInclude = tab.handlingFeeOutInclude,
-            interest = interest
-        )
-        template.amount = split[0]
-        template.currencyAmount = split[1]
-        template.accountAmount = split[2]
-        template.accountAmount2 = split[3]
-        val id = AutoPipeline.saveConfirmed(context, model, template)
-        if (id > 0L) {
-            FeeSplitter.createDerived(db, template.copy(id = id), fee, interest)
-            // 衍生行同样挂在主行账户上，主行余额在插入时已重算，这里再算一次兜底
-            ledger.recomputeAccountBalance(template.accountId)
-            if (template.account2Id > 0L) ledger.recomputeAccountBalance(template.account2Id)
-        }
-        return id
     }
 
     // ------------------------------------------------ 快捷关联（原版 AutoWidget b0 case 1/2/3）
@@ -1325,31 +1366,19 @@ class AutoConfirmPanelController(
     }
 
     private fun saveDraft() {
-        if (saving || closed) return
-        state.amountText = binding.autoWidget.tvAmount.text.toString().trim()
-        val amount = parseAmount(state.amountText)
-        if (amount <= 0.0) {
+        if (!loaded || saving || closed) return
+        if (parseAmount(state.amountText) <= 0.0) {
             showError(context.getString(R.string.common_error_amount_invalid))
             return
         }
-        val tab = state.tab()
-        if (tab.typeId == 0L) {
-            showError(context.getString(R.string.new_detail_tip_type_error))
-            return
-        }
-        // 原版 save(true) 走同一套 preSave，草稿也带上当前面板改过的类型/金额/备注。
-        model.entity = model.entity.copy(
-            amount = amount,
-            detailType = detailType,
-            time = state.time,
-            remark = state.remark.ifBlank { null },
-            preferentialAmount = tab.preferentialAmount
-        )
-        val selection = buildSaveEntity(amount)
+        snapshot()
         saving = true
         scope.launch {
             try {
-                AutoPipeline.saveDraft(context, model, packageName, selection)
+                withContext(Dispatchers.IO) {
+                    AutoPipeline.serializeSubmission { AutoPipeline.saveDraft(context, model, packageName) }
+                }
+                close()
             } catch (e: Exception) {
                 if (!closed) showError(context.getString(R.string.auto_confirm_save_failed))
             } finally {
@@ -1358,17 +1387,44 @@ class AutoConfirmPanelController(
         }
     }
 
+    /** 暂存或拍照只更新选择快照，识别原文继续用于查重、匹配和重选。 */
+    fun snapshot(): ParserModel {
+        if (!loaded || existingDetailId > 0) return model
+        val tab = state.tab()
+        model.selection = buildSaveEntity(parseAmount(state.amountText))
+        model.selectedAccounts = tab.multiAccounts.toList()
+        model.selectedCurrency = currencyId
+        model.handlingFee = if (detailType == DetailEntity.TYPE_TRANSFER) tab.handlingFee else 0.0
+        model.outIncludeHandlingFee = tab.handlingFeeOutInclude
+        model.interest = if (detailType == DetailEntity.TYPE_BORROW && isRepayOrCollect(tab)) tab.interest else 0.0
+        return model
+    }
+
+    private fun editPhotos() {
+        if (!loaded || saving || closed) return
+        if (context is AutoConfirmActivity) {
+            context.editPhotos(state.images)
+        } else {
+            // 悬浮窗没有 ActivityResultRegistry，把当前选择交给透明宿主页。
+            val intent = AutoConfirmActivity.intentFor(context, snapshot(), packageName)
+                .putExtra(AutoConfirmActivity.EXTRA_PHOTOS, true)
+            runCatching { context.startActivity(intent) }
+                .onFailure { showError(context.getString(R.string.detail_photo_alarm_error)) }
+        }
+    }
+
+    fun setPhotos(images: List<String>) {
+        state.images = images
+        renderRemark()
+    }
+
     private fun buildSaveEntity(amount: Double): DetailEntity {
         val tab = state.tab()
         val isTransfer = detailType == DetailEntity.TYPE_TRANSFER
         val isBorrow = detailType == DetailEntity.TYPE_BORROW
         // 原版 AutoWidget.preSave → DetailEntity.C(amount, currency)：输入金额按所选币种理解，
         // 落库时 amount/账户金额都换成本位币，currencyAmount 保留输入值。
-        val foreign = allowCurrency && currencyId != 0 &&
-            currencyTable?.let { !it.isBase(currencyId) } == true
-        val baseAmount = if (foreign) currencyTable!!.toBase(amount, currencyId) else amount
-        // 手续费/补贴/利息不在这里折算：与记账页一致，统一交给 FeeSplitter.adjustAmounts
-        // 拆出主行本金 + 独立衍生行，避免两处口径不一致
+        val baseAmount = baseAmountOf(amount)
         val accountAmount = baseAmount
         val accountAmount2 = if (isTransfer || isBorrow) baseAmount else 0.0
         val lendDate = isBorrow && tab.itemTypeName != "还款" && tab.itemTypeName != "收款"
@@ -1383,13 +1439,15 @@ class AutoConfirmPanelController(
             account2Id = if (isTransfer || isBorrow) tab.account2Id else 0L,
             time = state.time,
             amount = baseAmount,
-            currency = if (foreign) currencyId else 0,
-            currencyAmount = if (foreign) amount else baseAmount,
+            currency = currencyId,
+            currencyAmount = amount,
+            img = DetailPhotoStore.encode(state.images),
+            photo = null,
             accountAmount = accountAmount,
             accountAmount2 = accountAmount2,
             remark = state.remark.ifBlank { null },
-            shopId = state.shopId,
-            shopName = state.shopName.ifEmpty { null },
+            shopId = if (isTransfer || isBorrow) 0L else state.shopId,
+            shopName = state.shopName.takeUnless { isTransfer || isBorrow || it.isBlank() },
             tagIds = state.tagIds,
             tagName = tagNames(state.tagIds).ifEmpty { null },
             memberIds = tab.memberIds,
@@ -1427,7 +1485,7 @@ class AutoConfirmPanelController(
     /** 输入金额换算成本位币（原版 DetailEntity.C 里 amount 的口径）。 */
     private fun baseAmountOf(amount: Double): Double {
         val table = currencyTable
-        return if (allowCurrency && currencyId != 0 && table != null && !table.isBase(currencyId)) {
+        return if (currencyId >= 0 && table != null && !table.isBase(currencyId)) {
             table.toBase(amount, currencyId)
         } else {
             amount
@@ -1439,12 +1497,15 @@ class AutoConfirmPanelController(
 
     private fun accountNames(): Map<Long, String> = accounts.associate { it.id to it.name }
 
-    private fun usableAccounts(): List<AccountEntity> =
-        usableAccountsOf(accounts, book?.id ?: 0L).sortedByDescending { it.recentUseData }
-
-    private fun usableAccountsOf(list: List<AccountEntity>, bookId: Long): List<AccountEntity> = list.filter {
-        !it.isDelete && it.type != AccountEntity.TYPE_BORROW &&
-            (it.books.isEmpty() || it.books.contains(bookId))
+    private fun clearIncompatibleAccounts() {
+        val tab = state.tab()
+        val first = requiresBorrowAccount(detailType, tab.itemTypeName, false)
+        val second = requiresBorrowAccount(detailType, tab.itemTypeName, true)
+        if (!isAccountUsable(findAccount(tab.accountId), currentBookId(), first)) {
+            tab.accountId = 0L
+            tab.multiAccounts.clear()
+        }
+        if (!isAccountUsable(findAccount(tab.account2Id), currentBookId(), second)) tab.account2Id = 0L
     }
 
     private fun defaultMember(): MemberEntity? {
@@ -1460,7 +1521,7 @@ class AutoConfirmPanelController(
         ids.mapNotNull { id -> tags.firstOrNull { it.id == id }?.name }.joinToString(",")
 
     private fun swapAccounts() {
-        if (detailType != DetailEntity.TYPE_TRANSFER) return
+        if (detailType != DetailEntity.TYPE_TRANSFER || state.tab().multiAccounts.isNotEmpty()) return
         val tab = state.tab()
         val account = tab.accountId
         tab.accountId = tab.account2Id

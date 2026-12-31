@@ -7,6 +7,7 @@ internal class BillFields(val lines: List<String>) {
 
     init {
         for ((index, text) in lines.withIndex()) {
+            if (index in consumed) continue
             val separator = text.indexOfAny(charArrayOf('：', ':'))
             val key = normalize(if (separator < 0) text else text.take(separator))
             if (key !in labels) continue
@@ -27,17 +28,17 @@ internal class BillFields(val lines: List<String>) {
 
     fun amount(vararg keys: String): Double? = keys.firstNotNullOfOrNull { money(values[it]) }
 
-    fun paid(): Double? = amount("实付金额", "实付款", "实际支付", "实付", "订单实付", "实际付款", "支出金额")
+    fun paid(): Double? = amount("实付金额", "实付款", "实际支付", "实付", "订单实付", "实际付款", "支出金额", "出账金额")
 
     fun total(): Double? = amount("订单金额", "商品金额", "原价", "合计")
 
     fun discount(paid: Double): Double {
         val original = total()
         if (original != null && original > paid) return PageText.round2(original - paid)
-        return amount("优惠金额", "优惠抵扣", "优惠", "立减", "共优惠") ?: 0.0
+        return amount("优惠金额", "优惠抵扣", "优惠", "立减", "共优惠", "已优惠", "支付优惠", "支付立减", "碰一下立减") ?: 0.0
     }
 
-    fun displayedAmount(): String? = lines.withIndex().firstOrNull { (i, text) ->
+    fun displayedAmount(): String? = lines.asSequence().withIndex().takeWhile { it.value != "查看订单" }.firstOrNull { (i, text) ->
         i !in consumed && (text.contains('.') || text.contains('¥') || text.contains('￥') || text.endsWith("元")) &&
             money(text) != null
     }?.value
@@ -45,10 +46,9 @@ internal class BillFields(val lines: List<String>) {
     fun merchant(): String? {
         value("商户名称", "商家", "商户", "商户全称", "商户简称", "店铺名称", "门店名称", "门店", "收款方名称",
             "收款方", "收款人", "商品说明", "商品名称", "商品", "交易说明", "订单信息", "订单描述", "关联商品",
-            "商品详情", "退款商品", "转账说明", "付款备注", "备注", "账单备注")?.let { return it }
+            "商品详情", "商品订单", "退款商品", "转账说明", "付款备注", "备注", "账单备注")?.let { return it }
         val index = lines.indexOf(displayedAmount() ?: return null)
-        if (index <= 0) return null
-        val previous = lines[index - 1]
+        val previous = lines.getOrNull(index - 1) ?: return null
         return previous.takeIf {
             index - 1 !in consumed && it.length in 2..40 && it !in labels && it !in skipNames &&
                 !it.endsWith("详情") && !it.endsWith("成功") && !it.endsWith("完成") &&
@@ -65,14 +65,18 @@ internal class BillFields(val lines: List<String>) {
     }
 
     fun paymentAccount(): String? = value("付款方式", "支付方式", "付款账户", "付款账号", "付款机构",
-        "转出账户", "资金来源", "支付卡", "付款渠道", "支付渠道", "充值方式", "交易方式")
+        "转出账户", "资金来源", "支付卡", "付款渠道", "支付渠道", "充值方式", "还款方式", "交易方式")
 
     fun receiver(): String? = value("到账银行卡", "到账银行", "提现银行", "提现到", "还款到", "还款信用卡",
-        "转入账户", "收款账户", "收款账号", "收款帐号", "收款机构", "到账账户", "对方账户", "对方卡号", "充钱到", "转账给", "转出到")
+        "转入账户", "收款账户", "收款账号", "收款帐号", "收款机构", "到账账户", "对方账户", "对方卡号", "充钱到", "转账给",
+        "转出到", "提现至", "转出至", "入账账户", "到账方式", "赔付方式", "赔付途径", "存钱到")
 
     fun multiAccount(): List<MultiAccountItem>? {
-        val start = lines.indexOfFirst { it == "组合支付" || it == "组合付款" || it == "组合支付明细" }
+        val explicit = lines.indexOfFirst { it == "组合支付" || it == "组合付款" || it == "组合支付明细" }
+        // 拼多多的组合账户有时直接列在“支付方式”下面，每行一个支付金额。
+        val start = if (explicit >= 0) explicit else lines.indexOf("支付方式")
         if (start < 0) return null
+        if (explicit < 0 && lines.getOrNull(start + 1)?.let(splitPayment::matches) != true) return null
         val items = mutableListOf<MultiAccountItem>()
         var index = start + 1
         while (index < lines.size) {
@@ -85,7 +89,7 @@ internal class BillFields(val lines: List<String>) {
             items.add(MultiAccountItem(name, amount))
             index += if (part == null) 2 else 1
         }
-        return items
+        return items.takeIf { explicit >= 0 || it.size >= 2 }
     }
 
     companion object {
@@ -94,7 +98,9 @@ internal class BillFields(val lines: List<String>) {
             "付款方式", "支付方式", "交易方式", "付款账户", "付款账号", "付款机构", "转出账户", "资金来源", "支付卡",
             "付款渠道", "支付渠道", "充值方式", "到账银行卡", "到账银行", "提现银行", "提现到", "还款到",
             "还款信用卡", "转入账户", "收款账户", "收款账号", "收款帐号", "收款机构", "到账账户", "对方账户", "对方卡号",
-            "充钱到", "退款方式", "退款到", "收款方式", "转账给", "转出到", "转入到", "从哪转出", "收益发放", "卡号"
+            "充钱到", "退款方式", "退款到", "收款方式", "转账给", "转出到", "转入到", "从哪转出", "收益发放", "卡号",
+            "退款至", "退款去向", "还款方式", "入账账户", "到账方式", "提现至", "转出至", "赔付方式", "赔付途径",
+            "存钱到", "付款钱包", "收款钱包", "支付宝账号"
         )
         private val labels = accountLabels + accountValues + setOf(
             "付款金额", "支付金额", "实付金额", "实付款", "实际支付", "实付", "实际付款", "订单实付", "支出金额",
@@ -102,13 +108,15 @@ internal class BillFields(val lines: List<String>) {
             "退回金额", "收款金额", "收入金额", "实收金额", "还款金额", "充值金额", "到账金额", "转入金额",
             "转出金额", "订单金额", "商品金额", "原价", "合计", "应付金额", "需付款", "优惠", "优惠金额",
             "优惠抵扣", "优惠信息", "共优惠", "立减", "积分", "可用余额", "手续费", "服务费", "提现手续费",
+            "入账金额", "出账金额", "赔付金额", "确认金额", "已优惠", "支付优惠", "支付立减", "碰一下立减",
             "商户名称", "商家", "商户", "商户全称", "商户简称", "店铺名称", "门店名称", "门店", "收款方名称",
             "收款方", "收款人", "商品说明", "商品名称", "商品", "交易说明", "订单信息", "订单描述", "关联商品",
-            "商品详情", "退款商品", "转账说明", "付款备注", "备注", "账单备注", "收支类型", "交易类型", "资金方向", "类型",
+            "商品详情", "商品订单", "退款商品", "转账说明", "转钱附言", "付款备注", "备注", "账单备注", "收支类型", "交易类型", "资金方向", "类型",
             "交易时间", "支付时间", "付款时间", "转账时间", "收款时间",
             "到账时间", "还款时间", "完成时间", "账单时间", "记账时间", "时间", "创建时间", "下单时间", "退款时间"
         )
-        private val skipNames = setOf("完成", "返回", "当前状态", "订单跟踪", "查看订单", "收入", "支出", "icon", "收款到账")
+        private val skipNames = setOf("完成", "返回", "当前状态", "订单跟踪", "查看订单", "收入", "支出", "icon", "收款到账",
+            "计算中", "碰一下", "安全支付中", "白条付款", "白条支付", "抖音月付", "未实名")
         private val date = Regex("""(?:\d{4}[-./年])?\d{1,2}[-./月]\d{1,2}日?(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?""")
         private val splitPayment = Regex("""(.+?)[：:，,\s]*([¥￥]\s*[\d,]+(?:\.\d{1,2})?元?)""")
         private val price = Regex("""[+-]?[¥￥]?[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:[.]\d{1,2})?元?""")
@@ -120,13 +128,49 @@ internal class BillFields(val lines: List<String>) {
             return PageText.money(value).trimStart('-', '+').toDoubleOrNull()?.takeIf { it < ParserModel.MAX_AMOUNT }
         }
 
+        private val paymentLine = Regex(
+            """(支付成功|付款成功|交易成功|购买成功|免密支付成功|碰一下支付成功|白条支付|白条付款|抖音月付，确认收货后付款|转钱成功|充钱包成功|存银行成功)""" +
+                """[：:\s]*([¥￥]?[\d,.点]+元?)(?:[，,\s]+(?:共优惠|已优惠|立减)\s*([¥￥]?[\d,.点]+元?))?"""
+        )
+        private val fieldDelimiters = charArrayOf('：', ':', ' ', '\t', '¥', '￥')
+        private val inlineAmount = Regex("""(优惠|已优惠|实付|实付款|实际支付|共优惠|碰一下立减)(\d+(?:[.点]\d{1,2})?元)""")
+        private val currencyTokens = setOf("¥", "￥", "-¥", "+¥", "-￥", "+￥")
+
         fun normalizeLines(texts: List<String>): List<String> {
             val lines = mutableListOf<String>()
-            for (raw in texts) {
+            for (raw in texts.asSequence().flatMap { it.lineSequence() }) {
                 val value = PageText.clean(raw)
                 if (value.isEmpty()) continue
+                // 收银台常将成功提示、金额和优惠合并成一个无障碍节点。
+                val payment = paymentLine.matchEntire(value)
+                if (payment != null) {
+                    val (result, amount, discount) = payment.destructured
+                    lines.add(result.substringBefore('，'))
+                    lines.add(if (amount.all(Char::isDigit)) amount + "元" else amount)
+                    if (discount.isNotEmpty()) {
+                        lines.add("共优惠")
+                        lines.add(discount)
+                    }
+                    continue
+                }
+                val amount = inlineAmount.matchEntire(value)
+                if (amount != null) {
+                    lines.add(amount.groupValues[1])
+                    lines.add(amount.groupValues[2])
+                    continue
+                }
+                val separator = value.indexOfAny(fieldDelimiters)
+                if (separator > 0) {
+                    val label = normalize(value.take(separator))
+                    if (label in labels) {
+                        lines.add(label)
+                        val field = value.substring(separator).trimStart(' ', '：', ':', '\t')
+                        if (field.isNotEmpty()) lines.add(field)
+                        continue
+                    }
+                }
                 val last = lines.lastOrNull()
-                if (last in setOf("¥", "￥", "-¥", "+¥", "-￥", "+￥") && money(value) != null) {
+                if (last in currencyTokens && money(value) != null) {
                     lines[lines.lastIndex] = last + value
                 } else {
                     lines.add(value)

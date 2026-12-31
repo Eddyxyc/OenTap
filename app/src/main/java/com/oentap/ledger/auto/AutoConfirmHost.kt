@@ -18,13 +18,7 @@ import com.oentap.ledger.auto.data.AutoSettings
 import com.oentap.ledger.auto.data.AutoSourceMeta
 import com.oentap.ledger.auto.parser.ParserModel
 import com.oentap.ledger.core.util.AmountUtils
-import com.oentap.ledger.data.AppDatabase
-import com.oentap.ledger.data.repo.LedgerRepository
 import com.oentap.ledger.main.entry.DetailCreateActivity
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 
 /**
  * 识别结果 → 确认面板的统一入口（等价原版 AutoService.n → b4.d → AutoWidget.show）。
@@ -79,9 +73,9 @@ object AutoConfirmHost {
         val app = context.applicationContext
         val now = System.currentTimeMillis()
         synchronized(this) {
-            if (showing && now - showingAt < SHOWING_TIMEOUT_MS) {
+            if (showing && (overlay != null || activityVisible || now - showingAt < SHOWING_TIMEOUT_MS)) {
                 val pending = AutoPipeline.decodeModel(AutoSettings.get(app).pendingConfirm)
-                if (pending == null || !AutoPipeline.isSameTransaction(pending, model)) {
+                if (pending == null || !AutoDuplicates.sameSource(pending, model)) {
                     AutoPipeline.archiveWhilePanelOpen(app, model, packageName)
                 }
                 return
@@ -127,6 +121,8 @@ object AutoConfirmHost {
 
     /** 兜底页显示出来时调用（[AutoConfirmActivity]），避免补弹时重复拉起。 */
     fun onActivityShown() {
+        overlay?.releaseWindow()
+        overlay = null
         activityVisible = true
     }
 
@@ -159,36 +155,10 @@ object AutoConfirmHost {
         }
     }
 
-    /**
-     * 「继续识别 / 删除重记」（原版 AutoWidget 编辑态的 btnDraft / btnCancel 两个分支）：
-     * 关掉当前面板，deleteDetailId > 0 时先删掉命中的那条自动明细并重算余额，
-     * 再用同一条识别结果重新弹一个「新建」面板。
-     *
-     * 宿主（悬浮窗/兜底页）已由控制器自己关闭，这里延时补弹，避免新的弹窗被旧宿主的销毁回调立刻清掉。
-     */
-    fun restart(context: Context, model: ParserModel, packageName: String, deleteDetailId: Long) {
+    /** 替换旧账单的操作留到确认保存的事务内，取消时原明细仍可用。 */
+    fun restart(context: Context, model: ParserModel, packageName: String) {
         val app = context.applicationContext
-        onPanelClosed(app)
-        if (deleteDetailId > 0L) deleteDetail(app, deleteDetailId)
         mainHandler.postDelayed({ show(app, model, packageName) }, RESTART_DELAY_MS)
-    }
-
-    /** 删除一条自动记账明细并重算涉及账户的余额（原版 w.java case3 → a4.b(0, id)）。 */
-    private fun deleteDetail(app: Context, detailId: Long) {
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            try {
-                val db = AppDatabase.get(app)
-                val row = db.detailDao().findById(detailId) ?: return@launch
-                val repository = LedgerRepository(db)
-                repository.delete(detailId)
-                listOf(row.accountId, row.account2Id)
-                    .filter { it > 0L }
-                    .distinct()
-                    .forEach { repository.recomputeAccountBalance(it) }
-            } catch (e: Exception) {
-                Log.w(TAG, "删除重复自动明细失败", e)
-            }
-        }
     }
 
     private fun present(app: Context, model: ParserModel, packageName: String, existingDetailId: Long) {
@@ -236,7 +206,7 @@ object AutoConfirmHost {
             )
             val channel = model.channel?.takeIf { it.isNotBlank() }
                 ?: AutoSourceMeta.appName(context, packageName)
-            val amount = AmountUtils.plain(Math.abs(model.entity.amount))
+            val amount = model.currencyCode?.plus(" ").orEmpty() + AmountUtils.plain(Math.abs(model.entity.amount))
             val text = context.getString(R.string.auto_confirm_notify_text, channel, amount)
             val notification = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.oentap_mark)

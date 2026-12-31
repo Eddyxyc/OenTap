@@ -29,4 +29,14 @@ class AutoPermissionStateTest {
         assertEquals(Step.SKIP_OPTIONAL, ready.copy(notifications = false).nextStep)
         assertEquals(Step.ENABLE, ready.nextStep)
     }
+
+    @Test fun smsNeedsOnlyReceivePermissionAndExplainsOptionalReminders() {
+        val sms = ready.copy(hasSources = false, accessibility = false, notificationAccess = false)
+        assertEquals(Step.RECEIVE_SMS, sms.smsStep(false))
+        assertEquals(Step.ENABLE_SMS, sms.smsStep(true))
+        assertEquals(Step.SKIP_OPTIONAL, sms.copy(overlay = false).smsStep(true))
+        assertEquals(Step.SKIP_OPTIONAL, sms.copy(notifications = false).smsStep(true))
+        assertEquals(Step.ENABLE_SMS, sms.copy(overlay = false, confirmPanel = false).smsStep(true))
+        assertEquals(Step.RECEIVE_SMS, sms.copy(overlay = false, notifications = false).smsStep(false))
+    }
 }

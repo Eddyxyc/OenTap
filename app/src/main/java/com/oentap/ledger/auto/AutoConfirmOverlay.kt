@@ -76,12 +76,7 @@ internal class AutoConfirmOverlay(
                 packageName = packageName,
                 existingDetailId = existingDetailId,
                 onOpenExisting = { detailId -> AutoConfirmHost.openDetail(app, detailId) },
-                onRestart = { deleteExisting ->
-                    AutoConfirmHost.restart(
-                        app, model, packageName,
-                        if (deleteExisting) existingDetailId else 0L
-                    )
-                },
+                onRestart = { AutoConfirmHost.restart(app, model, packageName) },
                 onClosed = { dismiss() }
             )
             controller = panel
@@ -118,7 +113,7 @@ internal class AutoConfirmOverlay(
         onDismissed()
     }
 
-    private fun releaseWindow() {
+    fun releaseWindow() {
         controller?.onHostDestroyed()
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.CREATED)) {
             lifecycle.currentState = Lifecycle.State.DESTROYED

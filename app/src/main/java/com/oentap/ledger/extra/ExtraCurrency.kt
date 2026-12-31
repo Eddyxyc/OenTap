@@ -58,16 +58,20 @@ class ExtraCurrencyTable(
     }
 
     /** 本位币金额（原版 c.a）。 */
-    fun toBase(amount: Double, currencyId: Int): Double =
-        if (isBase(currencyId)) amount else round(amount * netRate(currencyId))
+    fun toBase(amount: Double, currencyId: Int): Double = convert(amount, currencyId, baseCurrencyId)
 
     /** 两币种换算（原版 c.b）。 */
-    fun convert(amount: Double, from: Int, to: Int): Double =
-        if (from == to) amount else round(toBase(amount, from) / netRate(to))
+    fun convert(amount: Double, from: Int, to: Int): Double {
+        if (from == to) return amount
+        // 从汇率的十进制文本换算，避免 7.1f 扩展为 7.0999999… 造成半分向下舍入。
+        val source = entity(from).rate.takeIf { it > 0 } ?: baseRate
+        val target = entity(to).rate.takeIf { it > 0 } ?: baseRate
+        return BigDecimal.valueOf(amount).multiply(BigDecimal(source.toString()))
+            .divide(BigDecimal(target.toString()), 2, RoundingMode.HALF_UP).toDouble()
+    }
 
     /** 本位币 → 指定币种（原版 c.c）。 */
-    fun fromBase(amount: Double, currencyId: Int): Double =
-        if (isBase(currencyId)) amount else round(amount / netRate(currencyId))
+    fun fromBase(amount: Double, currencyId: Int): Double = convert(amount, baseCurrencyId, currencyId)
 
     /** 展示名：本位币前缀不影响，直接给币种名。 */
     fun nameOf(id: Int): String = entity(id).name

@@ -24,6 +24,7 @@ object AutoPageParser {
                 fields, bill = kind == PageKind.ALI_BILL, bank = pkg == AutoSourceConfig.PKG_WSBANK
             )
             PageKind.UNION_PAY, PageKind.UNION_BILL -> UnionPayParser.parse(fields, pay = kind == PageKind.UNION_PAY)
+            PageKind.DCEP_PAY, PageKind.DCEP_BILL -> DigitalYuanParser.parse(fields, kind)
             else -> CommonAppParser.parse(fields, channel, kind)
         } ?: return null
 

@@ -8,6 +8,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
 import androidx.viewpager.widget.ViewPager
 import com.oentap.ledger.R
+import com.oentap.ledger.auto.AutoDuplicates
+import com.oentap.ledger.auto.AutoPipeline
+import com.oentap.ledger.auto.parser.ParserModel
 import com.oentap.ledger.scheme.schemeType
 import com.oentap.ledger.scheme.parseSchemeTime
 import com.oentap.ledger.data.repo.bookIdMatches
@@ -18,6 +21,8 @@ import com.oentap.ledger.ui.ledgerContent
 import com.oentap.ledger.ui.LedgerHeader
 import com.oentap.ledger.ui.RoundAction
 import androidx.compose.runtime.mutableStateOf
+import com.oentap.ledger.core.util.AmountUtils
+import com.oentap.ledger.core.util.DateUtils
 import com.oentap.ledger.core.util.InsetsUtils
 import com.oentap.ledger.core.Settings
 import com.oentap.ledger.core.base.BaseActivity
@@ -1087,13 +1092,15 @@ class DetailCreateActivity : BaseActivity(), OnKbConfirmListener, OnKbTextChange
     private fun save(
         recreate: Boolean,
         fromTemplate: Boolean = false,
-        toInstallment: Boolean = false
+        toInstallment: Boolean = false,
+        acceptedDuplicateId: Long = 0L
     ) {
         if (saving) return
         saving = true
         val tab = state.tabs[state.mode.coerceIn(0, 3)]
+        val input = state.amountText
         val amount = try {
-            BigDecimal(state.amountText).setScale(2, RoundingMode.HALF_UP).toDouble()
+            BigDecimal(input).setScale(2, RoundingMode.HALF_UP).toDouble()
         } catch (e: Exception) {
             0.0
         }
@@ -1132,18 +1139,44 @@ class DetailCreateActivity : BaseActivity(), OnKbConfirmListener, OnKbTextChange
                     tab.itemTypeId = 0L
                     return@launch
                 }
-                saveInternal(recreate, amount, fromTemplate, toInstallment)
+                if (state.editingId > 0 || forCycle) {
+                    saveInternal(recreate, amount, fromTemplate, toInstallment)
+                } else {
+                    // 与自动入账共用提交顺序，等待期间切换页面或修改金额时重新由用户发起保存。
+                    AutoPipeline.serializeSubmission {
+                        if (state.tabs[state.mode] !== tab || state.amountText != input || isFinishing) return@serializeSubmission
+                        saveInternal(recreate, amount, fromTemplate, toInstallment, acceptedDuplicateId)
+                    }
+                }
             } finally {
                 saving = false
             }
         }
     }
 
+    /** 复用待保存的本位币本金和两侧账户。只提示自动入账记录，手工连记互不影响。 */
+    private suspend fun previousAutoEntry(
+        detail: DetailEntity,
+        multi: List<MultiAccountEntry>,
+        acceptedDuplicateId: Long
+    ): DetailEntity? {
+        if (detail.id > 0L || detail.isPre) return null
+        val candidate = ParserModel().apply {
+            selection = detail
+            selectedAccounts = multi
+            shop = detail.shopName
+        }
+        val duplicateId = AutoDuplicates.find(this, candidate, onlyAuto = true)
+        if (duplicateId <= 0L || duplicateId == acceptedDuplicateId) return null
+        return AppDatabase.get(this).detailDao().findById(duplicateId)?.takeUnless { it.isDelete || it.isPre }
+    }
+
     private suspend fun saveInternal(
         recreate: Boolean,
         amount: Double,
         fromTemplate: Boolean = false,
-        toInstallment: Boolean = false
+        toInstallment: Boolean = false,
+        acceptedDuplicateId: Long = 0L
     ) {
         val tab = state.tabs[state.mode.coerceIn(0, 3)]
         val type = state.detailType()
@@ -1463,6 +1496,18 @@ class DetailCreateActivity : BaseActivity(), OnKbConfirmListener, OnKbTextChange
                 }
                 setResult(android.app.Activity.RESULT_OK, out)
                 finish()
+                return@coroutineScope
+            }
+            val previous = previousAutoEntry(entity, multi, acceptedDuplicateId)
+            if (previous != null) {
+                val time = DateUtils.timeOfDay(previous.time)
+                val merchant = previous.shopName ?: previous.remark.orEmpty()
+                val label = listOf(entityBookName, time, merchant, AmountUtils.plain(entity.amount))
+                    .filter { it.isNotBlank() }.joinToString(" · ")
+                showLedgerMessage("可能重复记账", "已有相近的自动记账明细。\n$label\n如果是另一笔交易，可以继续保存。", "继续保存") {
+                    // 等用户操作时释放提交锁。确认只放行这条提示对应的明细。
+                    save(recreate, fromTemplate, toInstallment, acceptedDuplicateId = previous.id)
+                }
                 return@coroutineScope
             }
             // 「记账时记录位置」：只在新建、开关打开、非导入来源时取一次定位；

@@ -12,11 +12,14 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.color.MaterialColors
 import com.oentap.ledger.R
 import com.oentap.ledger.auto.AutoPipeline
+import com.oentap.ledger.auto.AutoDuplicates
 import com.oentap.ledger.auto.AutoSettingActivity
 import com.oentap.ledger.auto.data.AutoSettings
 import com.oentap.ledger.auto.parser.ParserModel
@@ -66,6 +69,11 @@ class SmsActivity : GlassViewActivity() {
 
         binding.btnReadAll.setOnClickListener { markAllRead() }
         binding.fab.setOnClickListener { showAddDialog() }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                SmsStore.changes(this@SmsActivity).collect { render(it) }
+            }
+        }
         // 通知点进来（原版 SmsDialogReceiver 带 "init" extra）：直接打开该条短信的确认面板
         val smsId = intent.getLongExtra(EXTRA_SMS_ID, 0L)
         if (smsId > 0L && savedInstanceState == null) openSmsById(smsId)
@@ -84,32 +92,19 @@ class SmsActivity : GlassViewActivity() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        load()
-    }
-
     // ---- 列表 ----
 
-    private fun load() {
-        lifecycleScope.launch {
-            val rows = try {
-                SmsStore.list(this@SmsActivity)
-            } catch (e: Exception) {
-                emptyList()
-            }
-            adapter.submit(rows)
-            binding.layoutTop.visibility = if (rows.isEmpty()) View.GONE else View.VISIBLE
-            val unread = rows.count { !it.read }
-            binding.tvNum.text = unread.toString()
-            binding.btnReadAll.visibility = if (unread > 0) View.VISIBLE else View.GONE
-        }
+    private fun render(rows: List<SmsRecord>) {
+        adapter.submit(rows)
+        binding.layoutTop.visibility = if (rows.isEmpty()) View.GONE else View.VISIBLE
+        val unread = rows.count { !it.read }
+        binding.tvNum.text = unread.toString()
+        binding.btnReadAll.visibility = if (unread > 0) View.VISIBLE else View.GONE
     }
 
     private fun markAllRead() {
         lifecycleScope.launch {
             SmsStore.markAllRead(this@SmsActivity)
-            load()
         }
     }
 
@@ -117,10 +112,6 @@ class SmsActivity : GlassViewActivity() {
 
     private fun onItemClick(record: SmsRecord) {
         lifecycleScope.launch {
-            if (!record.read) {
-                SmsStore.markRead(this@SmsActivity, record.id)
-                load()
-            }
             val model = SmsStore.parse(record)
             if (model == null || !model.isValid()) {
                 lastFailedSms = record.content
@@ -137,8 +128,10 @@ class SmsActivity : GlassViewActivity() {
      */
     private suspend fun presentParsed(record: SmsRecord, model: ParserModel) {
         val settings = AutoSettings.get(this)
-        val duplicateId = runCatching { AutoPipeline.findDuplicateId(this, model) }.getOrDefault(0L)
+        if (AutoPipeline.openSmsDraft(this, model)) return
+        val duplicateId = AutoDuplicates.find(this, model)
         if (duplicateId > 0L) {
+            SmsStore.handled(this, model, duplicateId)
             // 原版 j0.java：showRepeat 开 → 面板「已添加」；关 → 只提示
             if (!settings.showRepeat) {
                 toast(getString(R.string.auto_tip_already_add))
@@ -163,7 +156,7 @@ class SmsActivity : GlassViewActivity() {
         }
         val message = buildString {
             append(typeName)
-            append("  ¥")
+            append("  ").append(model.currencyCode?.plus(" ") ?: "¥")
             append(AmountUtils.plain(model.entity.amount))
             model.channel?.takeIf { it.isNotEmpty() }?.let { append("\n").append(it) }
             model.shop?.takeIf { it.isNotEmpty() && it != model.channel }?.let { append("\n").append(it) }
@@ -248,7 +241,6 @@ class SmsActivity : GlassViewActivity() {
                     System.currentTimeMillis(),
                     applyFilter = false
                 )
-                load()
                 if (record == null) return@launch
                 val model = SmsStore.parse(record)
                 if (model == null || !model.isValid()) {
@@ -265,7 +257,6 @@ class SmsActivity : GlassViewActivity() {
         showLedgerMessage(getText(R.string.action_delete), getText(R.string.sms_delete)) {
             lifecycleScope.launch {
                 SmsStore.delete(this@SmsActivity, record.id)
-                load()
             }
         }
     }
@@ -278,7 +269,6 @@ class SmsActivity : GlassViewActivity() {
         showLedgerMessage(getText(R.string.sms_delete_all), getText(R.string.sms_delete_all_msg)) {
             lifecycleScope.launch {
                 SmsStore.clear(this@SmsActivity)
-                load()
             }
         }
     }
@@ -390,7 +380,7 @@ private fun buildSmsMeta(context: Context, record: SmsRecord): String {
                 else -> context.getString(R.string.speeding)
             }
             val channel = record.channel?.takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty()
-            type + " ¥" + AmountUtils.plain(record.amount) + channel
+            type + " " + (record.currencyCode?.plus(" ") ?: "¥") + AmountUtils.plain(record.amount) + channel
         }
 
         SmsStore.PARSE_FAIL -> "未识别"

@@ -1,6 +1,8 @@
 package com.oentap.ledger.auto
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -50,22 +52,35 @@ class AutoSettingActivity : GlassPage() {
     private var autoEnabled by mutableStateOf(false)
     private var permissions by mutableStateOf(AutoPermissionState())
     private var checkingPermissions = false
+    private var checkingSms = false
+    private var receiveSms by mutableStateOf(false)
     private var smsEnabled by mutableStateOf(false)
     private var bookName by mutableStateOf("")
     private var drafts by mutableIntStateOf(0)
     private val requestNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         refreshPermissions()
     }
+    private val requestSms = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        refreshPermissions()
+        if (!granted && !shouldShowRequestPermissionRationale(Manifest.permission.RECEIVE_SMS)) {
+            showLedgerMessage(getText(R.string.permission_tip_title), getText(R.string.sms_permission_denied_never),
+                getText(R.string.auto_permission_overlay_go), onConfirm = ::openAppSettings)
+        } else if (!granted) {
+            AutoStarter.toast(this, getString(R.string.sms_permission_request_failure))
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState?.getBoolean(STATE_CHECKING) == true && !settings.enabled) {
-            showPermissionCheck()
+        if (savedInstanceState?.getBoolean(STATE_CHECKING) == true) {
+            refreshPermissions()
+            showPermissionCheck(savedInstanceState.getBoolean(STATE_CHECKING_SMS))
         }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean(STATE_CHECKING, checkingPermissions)
+        outState.putBoolean(STATE_CHECKING_SMS, checkingSms)
         super.onSaveInstanceState(outState)
     }
 
@@ -128,6 +143,13 @@ class AutoSettingActivity : GlassPage() {
                 SmallTitle("短信识别")
                 Card(group) {
                     SwitchPreference(title = getString(R.string.sms_title), checked = smsEnabled,
+                        summary = when {
+                            !receiveSms -> "需要接收短信权限，在本机识别新收到的交易短信"
+                            !smsEnabled -> "在本机识别新收到的交易短信"
+                            permissions.needsOverlay -> "悬浮窗未开启，请回到一点记确认账单"
+                            !permissions.notifications -> "通知已关闭，可在短信列表查看待处理记录"
+                            else -> "已开启交易短信识别"
+                        },
                         onCheckedChange = { onSmsRowClick() })
                     ArrowPreference(title = getString(R.string.sms_list),
                         onClick = { SmsActivity.start(this@AutoSettingActivity) })
@@ -176,14 +198,20 @@ class AutoSettingActivity : GlassPage() {
     }
 
     @Composable
-    private fun PermissionCards(modifier: Modifier, setup: Boolean = false) {
+    private fun PermissionCards(modifier: Modifier, setup: Boolean = false, sms: Boolean = false) {
         Card(modifier) {
-            if (setup && !permissions.hasSources) {
-                ArrowPreference(title = getString(R.string.auto_config_label), summary = "至少选择一个要识别的应用",
-                    onClick = { AutoConfigActivity.start(this@AutoSettingActivity) })
+            if (sms) {
+                PermissionRow("接收短信", "在本机识别新收到的交易短信，关闭后将停止接收新账单", receiveSms) {
+                    if (receiveSms) openAppSettings() else requestSms.launch(Manifest.permission.RECEIVE_SMS)
+                }
+            } else {
+                if (setup && !permissions.hasSources) {
+                    ArrowPreference(title = getString(R.string.auto_config_label), summary = "至少选择一个要识别的应用",
+                        onClick = { AutoConfigActivity.start(this@AutoSettingActivity) })
+                }
+                PermissionRow("无障碍服务", "开启「一点记-自动记账」以识别账单页面", permissions.accessibility,
+                    ::openAccessibility)
             }
-            PermissionRow("无障碍服务", "开启「一点记-自动记账」以识别账单页面", permissions.accessibility,
-                ::openAccessibility)
         }
         if (setup) SmallTitle("可选权限")
         Card(modifier) {
@@ -192,9 +220,11 @@ class AutoSettingActivity : GlassPage() {
                     AutoStarter.openOverlaySettings(this@AutoSettingActivity)
                 }
             }
-            PermissionRow("通知使用权", "识别所选应用的支付、收款和银行通知", permissions.notificationAccess,
-                ::openNotificationAccess)
-            PermissionRow("发送通知", "显示常驻通知和待确认提醒", permissions.notifications, ::openNotifications)
+            if (!sms) {
+                PermissionRow("通知使用权", "开启后可识别所选应用的支付、收款和银行动账通知", permissions.notificationAccess,
+                    ::openNotificationAccess)
+            }
+            PermissionRow("发送通知", "关闭后收不到待确认提醒，可回到一点记处理", permissions.notifications, ::openNotifications)
         }
     }
 
@@ -244,6 +274,11 @@ class AutoSettingActivity : GlassPage() {
         AutoStarter.openAccessibilitySettings(this)
     }
 
+    private fun openAppSettings() {
+        val intent = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + packageName))
+        runCatching { startActivity(intent) }.onFailure { AutoStarter.toast(this, "请在系统设置中授予一点记短信接收权限") }
+    }
+
     private fun openNotificationAccess() {
         if (!permissions.notificationAccess) AutoStarter.toast(this, "请开启「一点记」的通知使用权")
         AutoStarter.openNotificationListenerSettings(this)
@@ -271,7 +306,8 @@ class AutoSettingActivity : GlassPage() {
     private fun refreshPermissions() {
         permissions = AutoStarter.permissions(this)
         autoEnabled = settings.enabled
-        smsEnabled = settings.smsEnabled && SmsPermission.granted(this)
+        receiveSms = SmsPermission.granted(this)
+        smsEnabled = settings.smsEnabled && receiveSms
     }
 
     override fun onResume() {
@@ -279,23 +315,6 @@ class AutoSettingActivity : GlassPage() {
         refreshPermissions()
         refreshBookName()
         lifecycleScope.launch { drafts = AppDatabase.get(this@AutoSettingActivity).autoDao().unreadCount() }
-    }
-
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode != SmsPermission.REQUEST_CODE) return
-        if (SmsPermission.isGrantedResult(requestCode, grantResults)) {
-            settings.smsEnabled = true
-            smsEnabled = true
-        } else {
-            settings.smsEnabled = false
-            smsEnabled = false
-            AutoStarter.toast(this, getString(R.string.sms_permission_request_failure))
-        }
     }
 
     private fun onAutoRowClick() {
@@ -309,27 +328,30 @@ class AutoSettingActivity : GlassPage() {
         if (permissions.nextStep == Step.ENABLE) enableAutoService() else showPermissionCheck()
     }
 
-    private fun showPermissionCheck() {
+    private fun showPermissionCheck(sms: Boolean = false) {
+        fun currentStep() = if (sms) permissions.smsStep(receiveSms) else permissions.nextStep
         checkingPermissions = true
+        checkingSms = sms
         showLedgerPicker(onCancel = { checkingPermissions = false }) { close ->
             val dismiss = {
                 checkingPermissions = false
                 close()
             }
-            PickerPanel("自动记账权限检查", dismiss) {
+            PickerPanel(if (sms) "短信识别权限检查" else "自动记账权限检查", dismiss) {
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                    PermissionCards(Modifier, setup = true)
+                    PermissionCards(Modifier, setup = true, sms = sms)
                 }
-                val step = permissions.nextStep
+                val step = currentStep()
                 PickerConfirm(step.label) {
                     refreshPermissions()
-                    if (permissions.nextStep != step) return@PickerConfirm
+                    if (currentStep() != step) return@PickerConfirm
                     when (step) {
                         Step.SOURCES -> AutoConfigActivity.start(this@AutoSettingActivity)
                         Step.ACCESSIBILITY -> openAccessibility()
-                        Step.SKIP_OPTIONAL, Step.ENABLE -> {
+                        Step.RECEIVE_SMS -> requestSms.launch(Manifest.permission.RECEIVE_SMS)
+                        Step.SKIP_OPTIONAL, Step.ENABLE, Step.ENABLE_SMS -> {
                             dismiss()
-                            enableAutoService()
+                            if (sms) enableSms() else enableAutoService()
                         }
                     }
                 }
@@ -337,22 +359,21 @@ class AutoSettingActivity : GlassPage() {
         }
     }
 
-    /** 原版 o.java case 4 + openSms：已开 → 关闭；未开 → 申请短信权限后开启。 */
     private fun onSmsRowClick() {
+        refreshPermissions()
         if (smsEnabled) {
             settings.smsEnabled = false
             smsEnabled = false
             return
         }
-        if (SmsPermission.granted(this)) {
-            settings.smsEnabled = true
-            smsEnabled = true
-            return
-        }
-        showLedgerMessage(getText(R.string.permission_tip_title), getText(R.string.sms_permission_tip),
-            getText(R.string.tip_confirm)) {
-            SmsPermission.request(this)
-        }
+        if (!receiveSms) settings.smsEnabled = false
+        if (permissions.smsStep(receiveSms) == Step.ENABLE_SMS) enableSms() else showPermissionCheck(sms = true)
+    }
+
+    private fun enableSms() {
+        settings.smsEnabled = true
+        smsEnabled = true
+        AutoStarter.toast(this, "已开启短信识别")
     }
 
     private fun enableAutoService() {
@@ -411,6 +432,7 @@ class AutoSettingActivity : GlassPage() {
 
     companion object {
         private const val STATE_CHECKING = "checking_auto_permissions"
+        private const val STATE_CHECKING_SMS = "checking_sms_permissions"
 
         fun start(context: android.content.Context) = AutoStarter.start(context)
 

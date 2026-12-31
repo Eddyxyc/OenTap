@@ -14,7 +14,9 @@ internal data class AutoPermissionState(
     enum class Step(val label: String) {
         SOURCES("选择识别应用"),
         ACCESSIBILITY("开启无障碍服务"),
+        RECEIVE_SMS("允许接收短信"),
         SKIP_OPTIONAL("跳过可选权限并开启"),
+        ENABLE_SMS("开启短信识别"),
         ENABLE("开启自动记账")
     }
 
@@ -23,5 +25,11 @@ internal data class AutoPermissionState(
         !accessibility -> Step.ACCESSIBILITY
         needsOverlay || !notificationAccess || !notifications -> Step.SKIP_OPTIONAL
         else -> Step.ENABLE
+    }
+
+    fun smsStep(receiveSms: Boolean): Step = when {
+        !receiveSms -> Step.RECEIVE_SMS
+        needsOverlay || !notifications -> Step.SKIP_OPTIONAL
+        else -> Step.ENABLE_SMS
     }
 }

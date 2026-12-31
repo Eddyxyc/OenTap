@@ -4,6 +4,7 @@ import com.oentap.ledger.core.util.AmountUtils
 import com.oentap.ledger.data.AppDatabase
 import com.oentap.ledger.data.entity.DetailEntity
 import com.oentap.ledger.data.entity.DetailLinkEntity
+import com.oentap.ledger.extra.ExtraCurrencyTable
 import com.oentap.ledger.main.entry.MultiAccountEntry
 import kotlin.math.abs
 
@@ -58,13 +59,14 @@ internal object ComboSplitter {
         items: List<MultiAccountEntry>,
         fee: Double,
         outInclude: Boolean,
-        interest: Double
+        interest: Double,
+        onFirstSaved: (Long) -> Unit = {}
     ): List<Long> {
         val linkId = db.detailLinkDao().insert(
             DetailLinkEntity(name = linkName(template.detailType, template.itemTypeName.orEmpty()))
         )
         val bookCurrency = ExtraDb.bookCurrency(db, template.bookId)
-        val rates = CurrencySnapshot.load(db, bookCurrency)
+        val rates = ExtraCurrencyTable.of(db, bookCurrency)
         // 原版 clone.C(金额, detailEntity.currency)：金额按明细币种写入，再折成本位币
         val currency = template.currency
         val hasSplit = abs(fee) > EPS || interest >= INTEREST_MIN
@@ -79,21 +81,19 @@ internal object ComboSplitter {
                 preferentialAmount = if (index == 0) template.preferentialAmount else 0.0,
                 lastUpdateTime = System.currentTimeMillis()
             )
-            ExtraDetail.setCurrencyAmount(row, item.amount, currency, rates)
+            row.currencyAmount = ExtraRounding.round(item.amount)
+            row.amount = rates.toBase(row.currencyAmount, currency)
+            row.baseCurrency = bookCurrency
+            row.baseCurrencyAmount = row.amount
             val accountCurrency = db.accountDao().find(item.accountId)?.currency ?: bookCurrency
-            ExtraDetail.applyAccountAmount(row, accountCurrency, rates)
+            row.accountAmount = rates.convert(row.currencyAmount, currency, accountCurrency)
             row.accountAmount2 = if (row.account2Id > 0L) {
                 val currency2 = db.accountDao().find(row.account2Id)?.currency ?: bookCurrency
-                ExtraRounding.round(
-                    if (row.currency == currency2) row.currencyAmount
-                    else rates.convert(row.currencyAmount, row.currency, currency2)
-                )
+                rates.convert(row.currencyAmount, currency, currency2)
             } else 0.0
-            // 原版 c3.m.k:360-370：手续费/利息只落第一条容得下的明细，其余行传 EPSILON
-            // 容得下与否按 DetailEntity.h() 比较（外币明细取 currencyAmount，本位币取 amount）
-            val compareValue = if (currency == 0) row.amount else row.currencyAmount
+            // 手续费和利息均已折成本位币，按同一币种选择承担它的行。
             val absorb = hasSplit && !splitApplied &&
-                compareValue >= abs(fee) && compareValue >= interest
+                row.amount >= abs(fee) && row.amount >= interest
             if (absorb) {
                 val split = FeeSplitter.adjustAmounts(
                     db = db,
@@ -110,12 +110,14 @@ internal object ComboSplitter {
                     interest = interest
                 )
                 row.amount = split[0]
+                row.baseCurrencyAmount = row.amount
                 row.currencyAmount = split[1]
                 row.accountAmount = split[2]
                 row.accountAmount2 = split[3]
                 splitApplied = true
             }
             row.id = db.detailDao().insert(row)
+            if (index == 0) onFirstSaved(row.id)
             if (absorb) FeeSplitter.createDerived(db, row, fee, interest)
             used += row.accountId
             if (row.account2Id > 0L) used += row.account2Id

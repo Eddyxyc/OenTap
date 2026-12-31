@@ -3,6 +3,7 @@ package com.oentap.ledger.auto.data
 import android.content.Context
 import com.google.gson.Gson
 import com.oentap.ledger.R
+import com.oentap.ledger.auto.parser.BankAccounts
 
 /**
  * 自动记账支持的来源 App 开关（原版 setting/auto/service/AutoConfig）。
@@ -94,7 +95,7 @@ data class AutoSourceConfig(
     }
 
     fun acceptsNotification(pkg: String): Boolean =
-        if (pkg in BANK_PACKAGES) bankNotifications else isEnabled(pkg)
+        if (pkg in BankAccounts.notificationChannels) bankNotifications else isEnabled(pkg)
 
     /** 微信（含分身）。 */
     fun isWechat(pkg: String?): Boolean =
@@ -124,23 +125,6 @@ data class AutoSourceConfig(
         const val PKG_DSS = "com.ss.android.ugc.lifeservices"
         const val PKG_DCEP = "cn.gov.pbc.dcep"
 
-        private val BANK_PACKAGES = setOf(
-            "com.icbc",
-            "com.chinamworld.main",
-            "com.android.bankabc",
-            "com.bankcomm.Bankcomm",
-            "cmb.pb",
-            "com.cmbchina.ccd.pluto.cmbActivity",
-            "com.pingan.paces.ccms",
-            "com.spdbccc.app",
-            "com.ecitic.bank.mobile",
-            "com.cgbchina.xpt",
-            "com.cebbank.mobile.cemb",
-            "com.cib.cibmb",
-            "cn.com.spdb.mobilebank.per",
-            "com.bank.psbc.zx"
-        )
-
         private val gson = Gson()
 
         fun decode(json: String?): AutoSourceConfig {
@@ -159,6 +143,7 @@ object AutoSourceMeta {
 
     fun appName(context: Context, pkg: String?): String {
         if (pkg.isNullOrEmpty()) return ""
+        BankAccounts.notificationChannels[pkg]?.let { return it }
         val res = when (pkg) {
             AutoSourceConfig.PKG_WX -> R.string.auto_config_wx
             AutoSourceConfig.PKG_ALI -> R.string.auto_config_ali

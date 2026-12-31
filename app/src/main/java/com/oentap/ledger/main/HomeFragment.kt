@@ -7,7 +7,9 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -54,6 +56,8 @@ import com.oentap.ledger.main.home.HomeDayAdapter
 import com.oentap.ledger.main.home.HomeQuickEntryAdapter
 import com.oentap.ledger.main.home.QuickTile
 import com.oentap.ledger.setting.SettingOptions
+import com.oentap.ledger.sms.SmsActivity
+import com.oentap.ledger.sms.SmsStore
 import com.oentap.ledger.transfer.TransferPrefs
 import com.oentap.ledger.transfer.backup.BackupDialogSheet
 import com.oentap.ledger.transfer.backup.BackupScheduler
@@ -205,6 +209,19 @@ class HomeFragment : XxFragment<MainHomeFragmentBinding>() {
                 it.visibility = View.GONE
                 it.setText("")
             }
+        val ctx = requireContext()
+        binding.layoutSms.showCloseButton()
+        binding.layoutSms.setOnClickCloseButtonListener { binding.layoutSms.hide() }
+        binding.layoutSms.setOnClickListener { SmsActivity.start(ctx) }
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                SmsStore.changes(ctx).collect { messages ->
+                    val unread = messages.count { !it.read }
+                    binding.layoutSms.visibility = if (unread > 0) View.VISIBLE else View.GONE
+                    if (unread > 0) binding.layoutSms.setText(getString(R.string.sms_home_tip, unread))
+                }
+            }
+        }
     }
 
     private suspend fun loadBook(db: AppDatabase, settings: Settings): BookDataConfig {
@@ -818,7 +835,7 @@ class HomeFragment : XxFragment<MainHomeFragmentBinding>() {
             }
         }
 
-        // 草稿 / 短信未读数
+        // 草稿未读数
         launch {
             val db = AppDatabase.get(ctx)
             val draft = try {
@@ -834,21 +851,6 @@ class HomeFragment : XxFragment<MainHomeFragmentBinding>() {
                 binding.layoutDraft.setOnClickCloseButtonListener { binding.layoutDraft.hide() }
                 binding.layoutDraft.setOnClickListener {
                     com.oentap.ledger.auto.AutoDraftActivity.start(ctx)
-                }
-            }
-            val sms = try {
-                com.oentap.ledger.sms.SmsStore.unreadCount(ctx)
-            } catch (e: Exception) {
-                0
-            }
-            ensureActive()
-            binding.layoutSms.visibility = if (sms > 0) View.VISIBLE else View.GONE
-            if (sms > 0) {
-                binding.layoutSms.setText(ctx.getString(R.string.sms_home_tip, sms))
-                binding.layoutSms.showCloseButton()
-                binding.layoutSms.setOnClickCloseButtonListener { binding.layoutSms.hide() }
-                binding.layoutSms.setOnClickListener {
-                    com.oentap.ledger.sms.SmsActivity.start(ctx)
                 }
             }
         }

@@ -102,10 +102,10 @@ interface DetailDao {
 
     /** 上次用过的同类衍生行（currencyRate 标记位：-1 手续费/补贴、-2 利息），用于复用分类。 */
     @Query(
-        "SELECT * FROM detail WHERE isDelete = 0 AND currencyRate = :mark AND detailType = :detailType " +
+        "SELECT * FROM detail WHERE bookId = :bookId AND isDelete = 0 AND currencyRate = :mark AND detailType = :detailType " +
             "ORDER BY time DESC, id DESC LIMIT 1"
     )
-    suspend fun lastByMark(mark: Float, detailType: Int): DetailEntity?
+    suspend fun lastByMark(bookId: Long, mark: Float, detailType: Int): DetailEntity?
 
     /**
      * 最近一条「报销差额」明细的分类来源（原版 BxConfirmViewModel.java:197-215：

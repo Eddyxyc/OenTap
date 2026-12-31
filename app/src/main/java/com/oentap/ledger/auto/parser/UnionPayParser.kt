@@ -10,7 +10,8 @@ object UnionPayParser {
         val start = if (pay) 0 else texts.indexOfFirst { it in titles }.coerceAtLeast(0)
         val lines = texts.drop(start)
         val kind = if (pay) PageKind.UNION_PAY else PageKind.UNION_BILL
-        val model = CommonAppParser.parse(lines, CHANNEL, kind) ?: return null
+        val fields = BillFields(lines)
+        val model = CommonAppParser.parse(fields, CHANNEL, kind) ?: return null
         val detail = model.entity
         val title = lines.getOrNull(1).orEmpty()
         if (!pay && lines.firstOrNull() in titles &&
@@ -26,7 +27,6 @@ object UnionPayParser {
             detail.remark = model.shop
         }
         if (model.multiAccount == null) {
-            val fields = BillFields(lines)
             val card = fields.value("卡号") ?: model.account
             model.account = card?.let { completeCard(lines, it) }
             model.account2 = model.account2?.removePrefix("尾号")

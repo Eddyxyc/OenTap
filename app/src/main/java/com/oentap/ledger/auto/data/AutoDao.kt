@@ -19,29 +19,43 @@ import com.oentap.ledger.data.entity.DetailEntity
  * 自动记账数据访问（原版走 ObjectBox 的 c3.h.n(...) 泛型查询）。
  *
  * 放在 auto 包内，AppDatabase 只需要加一行 `abstract fun autoDao(): AutoDao`。
- * 所有映射表都以「文本」为唯一键（原版同样按 text 精确查询）。
+ * 同一识别文本可在不同账本中关联不同对象，按目标所属账本匹配。
  */
 @Dao
 interface AutoDao {
 
     // ---- 文本 → 二级分类 ----
 
-    @Query("SELECT * FROM auto_type_map WHERE text = :text LIMIT 1")
-    suspend fun typeMap(text: String): AutoTypeMapEntity?
+    @Query("""
+        SELECT m.* FROM auto_type_map m JOIN sub_category s ON s.id = m.itemTypeId
+        WHERE m.text = :text AND s.detailType = :detailType AND s.isDelete = 0
+          AND (s.bookId = :bookId OR (:bookId <= 1 AND s.bookId = 0))
+        ORDER BY m.useTime DESC, m.id DESC LIMIT 1
+    """)
+    suspend fun typeMap(text: String, bookId: Long, detailType: Int): AutoTypeMapEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveTypeMap(entity: AutoTypeMapEntity): Long
 
-    @Query("DELETE FROM auto_type_map WHERE text = :text")
-    suspend fun deleteTypeMap(text: String)
+    @Query("DELETE FROM auto_type_map WHERE id = :id")
+    suspend fun deleteTypeMap(id: Long)
 
     @Query("SELECT * FROM auto_type_map ORDER BY id")
     suspend fun allTypeMaps(): List<AutoTypeMapEntity>
 
     // ---- 文本 → 账户 ----
 
-    @Query("SELECT * FROM auto_account_map WHERE text = :text LIMIT 1")
+    // 导入账单只复用旧版通用映射和导入时手选的映射，避免采用其它账本的自动记账选择。
+    @Query("""
+        SELECT m.* FROM auto_account_map m
+        LEFT JOIN app_config c ON c.`key` = 'auto_account_book_' || m.id
+        WHERE m.text = :text AND c.`key` IS NULL
+        ORDER BY m.useTime DESC, m.id DESC LIMIT 1
+    """)
     suspend fun accountMap(text: String): AutoAccountMapEntity?
+
+    @Query("SELECT * FROM auto_account_map WHERE text = :text ORDER BY useTime DESC, id DESC")
+    suspend fun accountMaps(text: String): List<AutoAccountMapEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveAccountMap(entity: AutoAccountMapEntity): Long
@@ -68,14 +82,14 @@ interface AutoDao {
 
     // ---- 文本 → 角色 ----
 
-    @Query("SELECT * FROM auto_member_map WHERE text = :text LIMIT 1")
-    suspend fun memberMap(text: String): AutoMemberMapEntity?
+    @Query("SELECT * FROM auto_member_map WHERE text = :text ORDER BY useTime DESC, id DESC")
+    suspend fun memberMaps(text: String): List<AutoMemberMapEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveMemberMap(entity: AutoMemberMapEntity): Long
 
-    @Query("DELETE FROM auto_member_map WHERE text = :text")
-    suspend fun deleteMemberMap(text: String)
+    @Query("DELETE FROM auto_member_map WHERE id = :id")
+    suspend fun deleteMemberMap(id: Long)
 
     @Query("SELECT * FROM auto_member_map ORDER BY id")
     suspend fun allMemberMaps(): List<AutoMemberMapEntity>
@@ -102,39 +116,39 @@ interface AutoDao {
 
     // ---- 文本 → 商家 ----
 
-    @Query("SELECT * FROM auto_shop_map WHERE text = :text LIMIT 1")
-    suspend fun shopMap(text: String): AutoShopMapEntity?
+    @Query("""
+        SELECT m.* FROM auto_shop_map m JOIN shop s ON s.id = m.shopId
+        WHERE m.text = :text AND s.isDelete = 0
+          AND (s.bookId = :bookId OR (:bookId <= 1 AND s.bookId = 0))
+        ORDER BY m.useTime DESC, m.id DESC LIMIT 1
+    """)
+    suspend fun shopMap(text: String, bookId: Long): AutoShopMapEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveShopMap(entity: AutoShopMapEntity): Long
 
-    @Query("DELETE FROM auto_shop_map WHERE text = :text")
-    suspend fun deleteShopMap(text: String)
+    @Query("DELETE FROM auto_shop_map WHERE id = :id")
+    suspend fun deleteShopMap(id: Long)
 
     @Query("SELECT * FROM auto_shop_map ORDER BY id")
     suspend fun allShopMaps(): List<AutoShopMapEntity>
 
     // ---- 文本 → 标签 ----
 
-    @Query("SELECT * FROM auto_tag_map WHERE text = :text LIMIT 1")
-    suspend fun tagMap(text: String): AutoTagMapEntity?
+    @Query("SELECT * FROM auto_tag_map WHERE text = :text ORDER BY useTime DESC, id DESC")
+    suspend fun tagMaps(text: String): List<AutoTagMapEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveTagMap(entity: AutoTagMapEntity): Long
 
-    @Query("DELETE FROM auto_tag_map WHERE text = :text")
-    suspend fun deleteTagMap(text: String)
+    @Query("DELETE FROM auto_tag_map WHERE id = :id")
+    suspend fun deleteTagMap(id: Long)
 
     @Query("SELECT * FROM auto_tag_map ORDER BY id")
     suspend fun allTagMaps(): List<AutoTagMapEntity>
 
-    // ---- 重复账单判断（原版 c3.q.Q：最新一条自动记账明细 + 金额相等 + 时间差 ≤ 60s）----
-
-    @Query("SELECT * FROM detail WHERE \"from\" = 2 AND isDelete = 0 ORDER BY id DESC LIMIT 1")
-    suspend fun latestAutoDetail(): DetailEntity?
-
-    @Query("SELECT * FROM detail WHERE \"from\" = 2 AND isDelete = 0 AND time >= :start AND time <= :end ORDER BY id DESC LIMIT 80")
-    suspend fun autoDetailsInWindow(start: Long, end: Long): List<DetailEntity>
+    @Query("SELECT * FROM detail WHERE bookId = :bookId AND isDelete = 0 AND isPre = 0 AND time BETWEEN :start AND :end AND detailType = :type AND currencyRate >= 0 ORDER BY id DESC")
+    suspend fun detailsInWindow(bookId: Long, start: Long, end: Long, type: Int): List<DetailEntity>
 
     // ---- 草稿 ----
 

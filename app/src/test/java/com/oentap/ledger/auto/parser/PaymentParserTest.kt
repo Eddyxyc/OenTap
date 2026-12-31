@@ -8,6 +8,7 @@ import com.oentap.ledger.auto.data.AutoSourceConfig.Companion.PKG_JD
 import com.oentap.ledger.auto.data.AutoSourceConfig.Companion.PKG_MTWM
 import com.oentap.ledger.auto.data.AutoSourceConfig.Companion.PKG_PDD
 import com.oentap.ledger.auto.data.AutoSourceConfig.Companion.PKG_TB
+import com.oentap.ledger.auto.data.AutoSourceConfig.Companion.PKG_TM
 import com.oentap.ledger.auto.data.AutoSourceConfig.Companion.PKG_WSBANK
 import com.oentap.ledger.auto.data.AutoSourceConfig.Companion.PKG_YSF
 import com.oentap.ledger.data.entity.DetailEntity.Companion.TYPE_INCOME
@@ -17,7 +18,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PaymentParserTest {
-    private val config = AutoSourceConfig(taobao = true)
+    private val config = AutoSourceConfig(taobao = true, tmall = true)
 
     private fun page(pkg: String, vararg fields: String) =
         AutoPageParser.parse(pkg, null, fields.toList(), config, pkg)
@@ -174,5 +175,92 @@ class PaymentParserTest {
         assertNull(page(PKG_ALI, "账单详情", "账户余额", "100.00", "优惠", "1.00元"))
         assertNull(page(PKG_ALI, "账单详情", "有退款", "付款金额", "100.00元"))
         assertNull(page(PKG_ALI, "账单详情", "订单金额", "100.00元", "实付金额", "0.00元"))
+    }
+
+    @Test fun alipayTapRequiresSuccessEvenOnNfcResultActivity() {
+        val activity = "com.alipay.android.phone.nfcpay.ui.NfcPayActivity"
+        val waiting = listOf("碰一下", "安全支付中…", "¥12.30", "付款方式", "账户余额")
+        assertNull(AutoPageParser.parse(PKG_ALI, activity, waiting, config, "支付宝"))
+        assertNull(AutoPageParser.parse(PKG_ALI, activity, listOf("碰一下", "¥12.30"), config, "支付宝"))
+        val success = waiting + listOf("支付成功", "计算中", "碰一下立减", "¥1.00")
+        val bill = checkBill(TYPE_SPEEDING, 12.30, AutoPageParser.parse(PKG_ALI, activity, success, config, "支付宝"))
+        assertEquals("支付宝", bill.account)
+        assertEquals(1.0, bill.entity.preferentialAmount, 0.001)
+        assertNull(AutoPageParser.parse(PKG_ALI, activity, success + "支付失败", config, "支付宝"))
+        assertNull(page(PKG_ALI, "支付成功", "计算中", "碰一下立减", "¥1.00"))
+        assertNull(page(PKG_ALI, "还款信用卡", "还款金额", "¥100.00", "银行处理中"))
+    }
+
+    @Test fun digitalYuanSpokenAmountsWalletSidesAndNotes() {
+        val paid = checkBill(TYPE_SPEEDING, 10.25, page(PKG_DCEP, "交易详情", "便利店", "支出 10 点 25 元",
+            "付款钱包 北京银行(1234)", "收款钱包", "商户钱包", "转钱附言：午餐", "优惠 ¥1.00"))
+        assertEquals("北京银行(1234)", paid.account)
+        assertEquals("便利店-午餐", paid.entity.remark)
+        assertEquals(1.0, paid.entity.preferentialAmount, 0.001)
+        val income = checkBill(TYPE_INCOME, 13.50, page(PKG_DCEP, "交易详情", "张三", "收入13点50元",
+            "付款钱包", "对方钱包", "收款钱包 北京银行(1234)"))
+        assertEquals("北京银行(1234)", income.account)
+        val topUp = checkBill(TYPE_TRANSFER, 25.0, page(PKG_DCEP, "交易详情", "充钱包-测试银行(0001)", "收入25元"))
+        assertEquals("测试银行(0001)", topUp.account)
+        assertEquals("数字人民币", topUp.account2)
+        val withdraw = checkBill(TYPE_TRANSFER, 5.0, page(PKG_DCEP, "交易详情", "存银行-测试银行(0001)", "支出5元"))
+        assertEquals("数字人民币", withdraw.account)
+        assertEquals("测试银行(0001)", withdraw.account2)
+        val sent = checkBill(TYPE_SPEEDING, 5.25, page(PKG_DCEP, "转钱成功 ¥5点25", "转给 便利店"))
+        assertEquals("便利店", sent.shop)
+        assertEquals("数字人民币", sent.account)
+        assertNull(page(PKG_DCEP, "交易详情", "转钱失败", "支出 5 点 25 元"))
+    }
+
+    @Test fun jdCashierAndWallet() {
+        val bill = checkBill(TYPE_SPEEDING, 42.25, page(PKG_JD, "付款成功", "白条支付¥42.25，共优惠¥5.00", "查看订单", "¥99.00"))
+        assertEquals("京东白条", bill.account)
+        assertEquals(5.0, bill.entity.preferentialAmount, 0.001)
+        assertNull(page(PKG_JD, "付款成功", "查看订单", "猜你喜欢", "¥999.00"))
+        assertNull(page(PKG_JD, "下单成功", "需付款", "¥99.00", "查看订单"))
+        val transfer = checkBill(TYPE_TRANSFER, 120.0, page(PKG_JD, "账单详情", "京东小金库-转出",
+            "转出金额：120.00", "转出至：测试银行(8888)"))
+        assertEquals("京东小金库", transfer.account)
+        assertEquals("测试银行(8888)", transfer.account2)
+    }
+
+    @Test fun douyinCreditRefundAndCompensation() {
+        val credit = checkBill(TYPE_SPEEDING, 12.34, page(PKG_DY, "购买成功", "抖音月付，确认收货后付款¥12.34", "完成"))
+        assertEquals("抖音月付", credit.account)
+        val refunded = checkBill(TYPE_INCOME, 5.80, page(PKG_DY, "退款详情", "实际退款：5.80元",
+            "退款方式", "抖音支付(零钱)", "退款时间", "2025-02-20 14:58:45", "订单金额", "99.00"))
+        assertEquals("抖音零钱", refunded.account)
+        val payout = checkBill(TYPE_INCOME, 6.0, page(PKG_DY, "赔付详情", "赔付金额 ￥6.00", "赔付途径", "抖音支付-测试银行(0088)"))
+        assertEquals("测试银行(0088)", payout.account)
+        assertNull(page(PKG_DY, "退款详情", "退款处理中", "退款金额", "5.80元", "退款时间", "2025-02-20 14:58:45"))
+    }
+
+    @Test fun meituanTaobaoAndTmallCompletedOrders() {
+        val meal = checkBill(TYPE_SPEEDING, 19.80, page(PKG_MTWM, "支付成功 ¥19.80", "已优惠￥8.20", "支付渠道 美团月付"))
+        assertEquals(8.20, meal.entity.preferentialAmount, 0.001)
+        assertEquals("美团月付", meal.account)
+        checkBill(TYPE_INCOME, 8.20, page(PKG_MTWM, "交易详情", "入账金额：8.20", "退款成功", "退款至 美团零钱"))
+        val shopping = checkBill(TYPE_SPEEDING, 30.99, page(PKG_TB, "支付成功", "¥30.99", "支付宝账号", "****", "账户余额", "查看订单"))
+        assertEquals("支付宝", shopping.account)
+        val order = checkBill(TYPE_SPEEDING, 20.50, page(PKG_TM, "订单详情", "商品金额：35.00", "实付款：￥20.50", "付款方式：花呗分期"))
+        assertEquals("花呗", order.account)
+        assertNull(page(PKG_TB, "支付成功", "正在校验", "¥30.99", "查看订单"))
+        assertNull(page(PKG_TM, "订单详情", "实付款：￥20.50", "订单已取消"))
+    }
+
+    @Test fun pddMultiLinePaymentMethods() {
+        val paid = checkBill(TYPE_SPEEDING, 19.9, page(PKG_PDD, "账单详情", "实付金额", "￥19.90",
+            "支付方式", "多多钱包余额：¥10.00\n测试银行(1111)：¥9.90"))
+        assertNull(paid.account)
+        assertEquals(listOf(MultiAccountItem("多多钱包", 10.00), MultiAccountItem("测试银行(1111)", 9.90)), paid.multiAccount)
+    }
+
+    @Test fun midnightAndYearlessPaymentTimesUseTheReceiptDate() {
+        val reference = AutoDateParser.parse("2026年01月01日 12:15:30")
+        val midnight = AutoDateParser.parse("2025年12月31日 00:00", reference)
+        assertTrue(midnight > 0)
+        assertEquals(midnight, AutoDateParser.parse("12月31日 00:00", reference))
+        assertEquals(midnight + 86_400_000L, AutoDateParser.parse("00:00", reference))
+        assertEquals(reference - 86_400_000L, AutoDateParser.parse("12月31日", reference))
     }
 }

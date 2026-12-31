@@ -5,6 +5,7 @@ import com.oentap.ledger.data.entity.CategoryEntity
 import com.oentap.ledger.data.entity.DetailEntity
 import com.oentap.ledger.data.entity.DetailLinkEntity
 import com.oentap.ledger.data.entity.SubCategoryEntity
+import com.oentap.ledger.extra.ExtraCurrencyTable
 import kotlin.math.abs
 
 /**
@@ -90,13 +91,10 @@ internal object FeeSplitter {
         val principal = principal(amount, fee, outInclude, interest)
         if (principal >= amount) return raw
         val bookCurrency = ExtraDb.bookCurrency(db, bookId)
-        val rates = CurrencySnapshot.load(db, bookCurrency)
+        val rates = ExtraCurrencyTable.of(db, bookCurrency)
         val delta = ExtraRounding.round(amount - principal)
-        val detailCurrency = if (currency > 0) currency else bookCurrency
-        val detailAmount = if (currency > 0 && currencyAmount > 0.0) currencyAmount else amount
-        val detailTarget =
-            if (currency > 0) ExtraRounding.round(detailAmount - rates.convert(delta, bookCurrency, detailCurrency))
-            else principal
+        val detailTarget = if (currency == bookCurrency || currencyAmount <= 0.0) principal
+            else ExtraRounding.round(currencyAmount - rates.fromBase(delta, currency))
         val accountCurrency = db.accountDao().find(accountId)?.currency ?: bookCurrency
         val accountTarget = ExtraRounding.round(rates.convert(principal, bookCurrency, accountCurrency))
         val account2Target = if (account2Id > 0L) {
@@ -148,7 +146,7 @@ internal object FeeSplitter {
         }
         val linkId = if (linkName != null) ensureLink(db, main, linkName) else main.linkId
         val bookCurrency = ExtraDb.bookCurrency(db, main.bookId)
-        val rates = CurrencySnapshot.load(db, bookCurrency)
+        val rates = ExtraCurrencyTable.of(db, bookCurrency)
         val accounts = mutableListOf<Long>()
         if (hasFee) {
             if (fee > 0.0) {
@@ -217,7 +215,7 @@ internal object FeeSplitter {
         mark: Float,
         linkId: Long,
         bookCurrency: Int,
-        rates: CurrencySnapshot
+        rates: ExtraCurrencyTable
     ): Long {
         val row = DetailEntity(
             bookId = main.bookId,
@@ -243,9 +241,12 @@ internal object FeeSplitter {
             sameImport = main.sameImport,
             lastUpdateTime = System.currentTimeMillis()
         )
-        ExtraDetail.setCurrencyAmount(row, value, bookCurrency, rates)
+        row.amount = ExtraRounding.round(value)
+        row.baseCurrency = bookCurrency
+        row.baseCurrencyAmount = row.amount
+        row.currencyAmount = row.amount
         val accountCurrency = db.accountDao().find(accountId)?.currency ?: bookCurrency
-        ExtraDetail.applyAccountAmount(row, accountCurrency, rates)
+        row.accountAmount = rates.fromBase(row.amount, accountCurrency)
         return db.detailDao().insert(row)
     }
 
@@ -262,7 +263,7 @@ internal object FeeSplitter {
         itemTypeName: String,
         mark: Float
     ): Item {
-        val last = db.detailDao().lastByMark(mark, detailType)
+        val last = db.detailDao().lastByMark(bookId, mark, detailType)
         if (last != null && last.itemTypeId > 0L && last.typeId > 0L) {
             return Item(last.typeId, last.itemTypeId, last.typeName ?: typeName, last.itemTypeName ?: itemTypeName)
         }
@@ -271,7 +272,7 @@ internal object FeeSplitter {
         val subs = db.subCategoryDao().all()
         if (category != null) {
             val sub = subs.firstOrNull {
-                it.isDelete.not() && it.categoryId == category!!.id && it.name == itemTypeName
+                it.isDelete.not() && it.categoryId == category.id && it.name == itemTypeName
             }
             if (sub != null) {
                 return Item(category.id, sub.id, category.name, sub.name)
