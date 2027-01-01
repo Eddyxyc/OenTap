@@ -341,14 +341,54 @@ internal class LchImporter(
     private suspend fun importAppConfigRows() {
         for (row in source.rows["AppConfigEntity"].orEmpty()) {
             val key = row.text("key") ?: continue
-            if (key == imported || key == "default_book_id" || key == "default_account_id") continue
+            if (key == imported) continue
             val raw = row.text("value") ?: ""
             val value = when (key) {
-                "auto_book", "auto_notify_book" -> remapStoredId(raw, books)
-                "refund_account_income", "refund_account_speeding" -> remapStoredId(raw, accounts)
+                "auto_book", "auto_notify_book", "default_book_id" -> remapStoredId(raw, books)
+                "refund_account_income", "refund_account_speeding", "default_account_id",
+                "auto_default_account" -> remapStoredId(raw, accounts)
                 else -> raw
             }
             db.appConfigDao().put(AppConfigEntity(key = key, value = value))
+            applyImportedAppConfig(key, value)
+        }
+    }
+
+    private fun applyImportedAppConfig(key: String, value: String) {
+        val ctx = context ?: return
+        val bool = value.equals("true", true) || value == "1"
+        val int = value.toIntOrNull()
+        val long = value.toLongOrNull()
+        val auto = AutoSettings.get(ctx)
+        when (key) {
+            "default_book_id" -> long?.let { Settings.get(ctx).currentBookId = it }
+            "default_account_id" -> long?.let { auto.defaultAccountId = it }
+            "auto_book" -> long?.let { auto.bookMode = it }
+            "auto_notify_book" -> long?.let { auto.notifyBookId = it }
+            "auto_default_account" -> long?.let { auto.defaultAccountId = it }
+            "auto_repeat" -> auto.showRepeat = bool
+            "auto_notify_text" -> int?.let { auto.notifyData1 = it }
+            "auto_notify_text2" -> int?.let { auto.notifyData2 = it }
+            "auto_notify_style" -> int?.let { auto.notifyStyle = it }
+            "auto_notify_action" -> int?.let { auto.notifyAction = it }
+            "auto_hide_create" -> auto.notifyHideCreate = bool
+            "auto_hide_logo" -> auto.notifyHideLogo = bool
+            "auto_hide_template" -> auto.notifyHideTemplate = bool
+            "auto_notify_only_show_title" -> auto.notifyOnlyTitle = bool
+            "auto_channel_tag" -> auto.channelTag = bool
+            "auto_remark_mode" -> int?.let { auto.remarkMode = it }
+            "auto_tag_mode" -> int?.let { auto.tagMode = it }
+            "auto_shop_mode" -> int?.let { auto.shopMode = it }
+            "auto_member_mode" -> int?.let { auto.memberMode = it }
+            "auto_common_type" -> auto.commonType = bool
+            "auto_show_balance_tip" -> auto.balanceTip = bool
+            "auto_create_account" -> auto.autoCreateAccount = bool
+            "auto_check_on_launch" -> auto.checkOnLaunch = bool
+            "auto_direct_save" -> auto.directSave = bool
+            "auto_confirm_panel" -> auto.confirmPanel = bool
+            "remark_link" -> ExtraPrefs(ctx).remarkLink = bool
+            "remark_link_empty" -> ExtraPrefs(ctx).remarkLinkEmpty = bool
+            "remark_common" -> ExtraPrefs(ctx).remarkCommon = bool
         }
     }
 
@@ -812,7 +852,8 @@ internal class LchImporter(
             val defaultGroup = ensureBudgetGroup(target.book)
             val existing = db.budgetDao().list(target.book)
             val targetDefault = existing.firstOrNull { it.isDefault }
-            val sourceDefault = rows.firstOrNull { it.flag("isDefault") }
+            val sourceDefault = rows.filter { it.flag("isDefault") }
+                .minWithOrNull(compareBy<LchRow> { it.long("order") }.thenBy { it.id })
             if (targetDefault != null) {
                 if (sourceDefault != null) {
                     db.budgetDao().update(convertBudget(sourceDefault, target.book, defaultGroup).copy(id = targetDefault.id))
@@ -842,7 +883,8 @@ internal class LchImporter(
             val fallbackGroup = ensureBudgetGroup(target.book)
             val existing = db.budgetDao().list(target.book)
             val existingDefault = existing.firstOrNull { it.isDefault }
-            val legacyDefault = rows.firstOrNull { it.int("type") == 0 }
+            val legacyDefault = rows.filter { it.int("type") == 0 }
+                .minWithOrNull(compareBy<LchRow> { it.long("order") }.thenBy { it.id })
             if (existingDefault != null && legacyDefault != null) {
                 db.budgetDao().update(convertLegacyBudget(legacyDefault, target.book, fallbackGroup).copy(id = existingDefault.id))
             } else if (existingDefault == null && legacyDefault != null) {
@@ -906,31 +948,35 @@ internal class LchImporter(
     private suspend fun importImportBills() {
         val rows = source.rows["ImportBillEntity"].orEmpty()
         if (rows.isEmpty()) return
-        val cycleDetails = mutableMapOf<Long, MutableList<Long>>()
-        for (book in books.values) {
-            for (detail in db.detailDao().listByBook(book)) {
-                if (detail.cycleId > 0L) cycleDetails.getOrPut(detail.cycleId) { mutableListOf() }.add(detail.id)
-            }
-        }
         val defaultBook = activeTargetBookId()
         for ((index, row) in rows.withIndex()) {
-            val sourceId = row.long("id")
-            val targetCycle = cycles[sourceId]
-            val ids = targetCycle?.let { cycleDetails[it].orEmpty() }.orEmpty()
+            // ImportBillEntity.id is the cycleId assigned to rows imported from
+            // a statement. Preserve it as the stable key for this batch.
+            val sourceId = row.long("id").takeIf { it > 0L } ?: (index + 1L)
+            val ids = importDetailIds[sourceId].orEmpty()
             val title = row.text("remark") ?: "小星导入记录"
-            val count = row.long("count").toInt().takeIf { it > 0 } ?: ids.size
+            val sourceCount = row.long("count").toInt().takeIf { it > 0 } ?: 0
+            val count = ids.size.takeIf { it > 0 } ?: sourceCount
+            val bookId = importDetailBooks[sourceId] ?: defaultBook
             db.importBatchDao().put(
                 ImportBatchEntity(
-                    id = "$imported:import-bill:${sourceId.takeIf { it > 0L } ?: index.toLong()}",
+                    id = imported + ":import-bill:" + sourceId,
                     title = title,
-                    time = now,
-                    sourceName = com.oentap.ledger.transfer.import.ImportSource.LCH.name,
+                    time = sourceId.takeIf { it > 0L } ?: now,
+                    sourceName = importSourceName(row.int("type")),
                     count = count,
-                    bookId = defaultBook,
+                    bookId = bookId,
                     detailIds = ids.joinToString(",")
                 )
             )
         }
+    }
+
+    private fun importSourceName(type: Int): String = when (type) {
+        1 -> com.oentap.ledger.transfer.import.ImportSource.WECHAT.name
+        2 -> com.oentap.ledger.transfer.import.ImportSource.ALIPAY.name
+        83 -> com.oentap.ledger.transfer.import.ImportSource.XXJZ.name
+        else -> com.oentap.ledger.transfer.import.ImportSource.OTHER.name
     }
 
     private suspend fun ensureBudgetGroup(book: Long): Long {
