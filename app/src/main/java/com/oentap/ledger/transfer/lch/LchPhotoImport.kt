@@ -181,6 +181,8 @@ internal object LchPhotoScanner {
 
 internal interface LchPhotoSink {
     fun map(images: List<String>): List<String>
+    /** 已映射文件名对应的绝对路径（供账户/分类自定义图标字段使用）。 */
+    fun absolute(name: String): String
     val imported: Int
     val missing: Int
     fun rollback()
@@ -220,6 +222,10 @@ internal class LchPhotoImporter(
         }
         return result.toList()
     }
+
+    override fun absolute(name: String): String =
+        if (LchPhotos.isRemote(name)) name
+        else File(runCatching { DetailPhotoStore.photoDir(context) }.getOrElse { return name }, name).absolutePath
 
     override fun rollback() {
         created.asReversed().forEach {

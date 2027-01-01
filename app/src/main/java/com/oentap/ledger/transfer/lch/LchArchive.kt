@@ -42,7 +42,12 @@ internal data class LchPreview(
             .flatMap { LchPhotos.parse(it.text("img")).asSequence() }
         val cycleReferences = rows["CycleEntity"].orEmpty().asSequence()
             .flatMap { LchPhotos.parse(LchCycleDataConverter.image(it.text("data"))).asSequence() }
-        (detailReferences + cycleReferences)
+        val iconReferences = sequenceOf("AccountEntity", "TypeEntity", "ItemTypeEntity")
+            .flatMap { table -> rows[table].orEmpty().asSequence() }
+            .mapNotNull { it.text("icon") }
+            .filter { LchPhotos.isLocalImage(it) }
+            .map { it.removePrefix("file:") }
+        (detailReferences + cycleReferences + iconReferences)
             .distinct()
             .toList()
     }

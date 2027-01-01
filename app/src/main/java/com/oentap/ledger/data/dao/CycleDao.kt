@@ -33,6 +33,13 @@ interface CycleDao {
     @Query("SELECT * FROM cycle WHERE isPause = 0 AND startTime <= :now AND nextCreateTime <= :now ORDER BY nextCreateTime")
     suspend fun listDue(now: Long): List<CycleEntity>
 
+    /**
+     * 到期任务（含暂停）：原版执行器对暂停任务仍会推进 nextCreateTime 跳过暂停期间的期次，
+     * 由执行器自行判断是生成明细还是只推进时间。
+     */
+    @Query("SELECT * FROM cycle WHERE startTime <= :now AND nextCreateTime <= :now ORDER BY nextCreateTime")
+    suspend fun listDueForRun(now: Long): List<CycleEntity>
+
     @Query("UPDATE cycle SET isPause = :pause WHERE id = :id")
     suspend fun setPause(id: Long, pause: Boolean)
 

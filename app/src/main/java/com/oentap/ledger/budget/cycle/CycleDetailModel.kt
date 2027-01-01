@@ -91,7 +91,12 @@ data class CycleDetailModel(
         }
 
         /** 由一笔明细生成模板（原版 CycleDetailModel.k(DetailEntity, double, boolean, double)）。 */
-        fun fromDetail(detail: DetailEntity): CycleDetailModel = CycleDetailModel(
+        fun fromDetail(
+            detail: DetailEntity,
+            handlingFee: Double = 0.0,
+            outIncludeHandlingFee: Boolean = true,
+            interest: Double = 0.0
+        ): CycleDetailModel = CycleDetailModel(
             time = if (detail.time > 0) detail.time else System.currentTimeMillis(),
             detailType = detail.detailType,
             typeId = detail.typeId,
@@ -115,9 +120,9 @@ data class CycleDetailModel(
             memberIds = detail.memberIds,
             tagIds = detail.tagIds,
             memberAmount = detail.memberAmount,
-            handlingFee = 0.0,
-            outIncludeHandlingFee = true,
-            interest = 0.0
+            handlingFee = handlingFee,
+            outIncludeHandlingFee = outIncludeHandlingFee,
+            interest = interest
         )
     }
 }

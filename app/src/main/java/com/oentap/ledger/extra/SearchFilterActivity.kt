@@ -76,6 +76,7 @@ class SearchFilterActivity : GlassPage() {
     private val initial by lazy { DetailFilter.fromJson(intent.getStringExtra(EXTRA_FILTER)) }
     private var filter by mutableStateOf(DetailFilter())
     private var savedFilters by mutableStateOf<List<SavedFilter>>(emptyList())
+    private var currentBookId by mutableLongStateOf(0L)
     private var names by mutableStateOf<Map<Int, Map<Long, String>>>(emptyMap())
     private var today by mutableLongStateOf(0L)
     private var preset by mutableIntStateOf(0)
@@ -86,12 +87,14 @@ class SearchFilterActivity : GlassPage() {
         filter = DetailFilter.fromJson(savedInstanceState?.getString(STATE_FILTER)) ?: initial ?: DetailFilter()
         preset = savedInstanceState?.getInt(STATE_PRESET) ?: 0
         savedFilters = SavedFilter.listFromJson(prefs.commonFilters)
+        currentBookId = Settings.get(this).currentBookId
         lifecycleScope.launch { names = loadFilterNames() }
     }
 
     override fun onResume() {
         super.onResume()
         today = DateUtils.dayStart(System.currentTimeMillis())
+        currentBookId = Settings.get(this).currentBookId
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -121,9 +124,10 @@ class SearchFilterActivity : GlassPage() {
                     })
             }, save = ::submit)
         }) {
-            if (savedFilters.isNotEmpty()) item {
+            val visibleSaved = savedFilters.filter { it.visibleIn(currentBookId, from) }
+            if (visibleSaved.isNotEmpty()) item {
                 SmallTitle("常用方案")
-                SavedFilterRow(savedFilters, filter, onSelect = {
+                SavedFilterRow(visibleSaved, filter, onSelect = {
                     preset = 0
                     filter = it.filter.copy()
                 }, onDelete = ::confirmDelete)
@@ -293,11 +297,11 @@ class SearchFilterActivity : GlassPage() {
         extraInputText(this, getString(R.string.detail_filter_save_common_title), "",
             getString(R.string.detail_filter_save_common_hint)) { name ->
             if (name.isBlank()) return@extraInputText
-            if (savedFilters.any { it.name == name }) {
+            if (savedFilters.any { it.visibleIn(currentBookId, from) && it.name == name }) {
                 extraToast(this, R.string.detail_filter_save_common_error)
                 return@extraInputText
             }
-            savedFilters = savedFilters + SavedFilter(name, filter.copy())
+            savedFilters = savedFilters + SavedFilter(name, filter.copy(), currentBookId, from)
             prefs.commonFilters = SavedFilter.listToJson(savedFilters)
             extraToast(this, "已保存常用方案")
         }
@@ -305,7 +309,9 @@ class SearchFilterActivity : GlassPage() {
 
     private fun confirmDelete(saved: SavedFilter) {
         extraConfirm(this, getString(R.string.action_delete), getString(R.string.detail_filter_save_delete, saved.name)) {
-            savedFilters = savedFilters.filterNot { it.name == saved.name }
+            savedFilters = savedFilters.filterNot {
+                it.name == saved.name && it.bookId == saved.bookId && it.from == saved.from
+            }
             prefs.commonFilters = SavedFilter.listToJson(savedFilters)
         }
     }

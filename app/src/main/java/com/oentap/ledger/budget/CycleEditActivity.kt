@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import com.oentap.ledger.R
 import com.oentap.ledger.main.entry.EntryAccounts
@@ -25,6 +26,7 @@ import com.oentap.ledger.data.AppDatabase
 import com.oentap.ledger.data.entity.CycleEntity
 import com.oentap.ledger.databinding.CycleCreateActivityBinding
 import com.oentap.ledger.detail.DetailRowRenderer
+import com.oentap.ledger.main.entry.DetailCreateActivity
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.Locale
@@ -50,6 +52,19 @@ class CycleEditActivity : XxSettingActivity() {
     private val endModeItems: Array<String> by lazy { resources.getStringArray(R.array.cycle_end_mode) }
 
     private val rowRenderer = DetailRowRenderer()
+    private val templateEditor = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val model = CycleDetailModel.from(
+                result.data?.getStringExtra(DetailCreateActivity.RESULT_CYCLE_DATA)
+            )
+            if (model != null) {
+                template = model
+                bindAll()
+            }
+        }
+    }
 
     override fun initContentView() {
         binding = CycleCreateActivityBinding.inflate(layoutInflater)
@@ -65,7 +80,7 @@ class CycleEditActivity : XxSettingActivity() {
 
         binding.tvEditTip.visibility = if (editMode) View.VISIBLE else View.GONE
         ledgerFormActions(if (editMode) "保存" else "创建周期任务", if (editMode) ::confirmDelete else null, ::save)
-        binding.layoutTop.setOnClickListener { showDetailMenu() }
+        binding.layoutTop.setOnClickListener { openTemplateEditor() }
         binding.tvStartTime.setOnClickListener { pickStartTime() }
         binding.tvType.setOnClickListener { pickType() }
         binding.tvCustom.setOnClickListener { pickCustomDays() }
@@ -170,14 +185,15 @@ class CycleEditActivity : XxSettingActivity() {
 
     // ---------------- 明细模板 ----------------
 
-    private fun showDetailMenu() {
+    /** 打开完整记一笔页编辑周期模板（原版 CycleEditActivity → DetailCreateStarter.createForCycle）。 */
+    private fun openTemplateEditor() {
         if (!loaded) return
-        showLedgerActions("设置明细", listOf(
-            LedgerAction(getString(R.string.budget_create_type), R.drawable.ot_grid, run = ::pickCategory),
-            LedgerAction(getString(R.string.budget_create_account), R.drawable.ot_wallet, run = ::pickAccount),
-            LedgerAction(AMOUNT_TITLE, R.drawable.ot_coin, run = ::pickAmount),
-            LedgerAction("备注", R.drawable.ot_edit, run = ::pickRemark)
-        ))
+        val intent = Intent(this, DetailCreateActivity::class.java)
+            .putExtra(DetailCreateActivity.EXTRA_FOR_CYCLE, true)
+            .putExtra(DetailCreateActivity.EXTRA_FOR_INSTALLMENT, false)
+            .putExtra(DetailCreateActivity.EXTRA_INIT_ACCOUNT, 0L)
+        template?.let { intent.putExtra(DetailCreateActivity.EXTRA_FOR_CYCLE_DATA, it.toJson()) }
+        templateEditor.launch(intent)
     }
 
     private fun pickCategory() {

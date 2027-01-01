@@ -428,7 +428,8 @@ object AccountCredit {
                 InstallmentCustomCodec.fromJson(cycle.customList)
             )
             val (principal, fee) = InstallmentPlanner.unpaid(items, cycle.addCount)
-            total += principal + fee
+            // 原版 CycleEntity.c()：只有 handleFeeInLimit 开启时才把未入账手续费计入总欠款。
+            total += principal + if (cycle.handleFeeInLimit) fee else 0.0
         }
         return AccountRepository.round(total)
     }

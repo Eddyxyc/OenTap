@@ -33,7 +33,13 @@ internal fun LchRow?.importedAccount(oldId: Long): AccountEntity {
     val name = this?.text("name") ?: "导入账户 $oldId"
     val type = this?.intOrNull("type")
     val account = BillAccount(name, type == AccountEntity.TYPE_BORROW).suggestAccount(type)
-    val icon = this?.text("icon")?.takeIf { ExtraAccountIcons.drawableOfKey(it) != 0 }
+    val sourceIcon = this?.text("icon")
+    val supportedIcon = sourceIcon?.takeIf {
+        ExtraAccountIcons.drawableOfKey(it) != 0 ||
+            it.startsWith("ic_") || it.startsWith("ot_") || it.startsWith("bank_") || it.startsWith("home") ||
+            it.endsWith(".jpg", true) || it.endsWith(".png", true)
+    }
+    val icon = supportedIcon
         ?: this?.let { ExtraAccountIcons.bankKey(it.int("iconRes")) }
     return if (icon == null) account else account.copy(icon = icon)
 }
@@ -109,6 +115,21 @@ internal class LchImporter(
     private val sourceIndex by lazy { source.rows.mapValues { (_, rows) -> rows.associateBy { it.id } } }
     private var defaultAccountId: Long? = null
     private var defaultAccountSourceId: Long? = null
+    /** 源 ConfigEntity.defaultBookId 映射后的账本；导入结束用它作当前账本。 */
+    private var preferredTargetBookId: Long = 0L
+    /** 源明细 id -> 导入后 Room 明细 id（退款明细的 cycleId 指向原明细）。 */
+    private val detailIds = mutableMapOf<Long, Long>()
+    /** (newDetailId, from, oldCycleId)：cycleId 在源里可能是周期 id / 明细 id / ImportBill id。 */
+    private val pendingCycleLinks = mutableListOf<Triple<Long, Int, Long>>()
+    private val sourceAppConfigKeys = mutableSetOf<String>()
+    /** 源自定义账户组 id -> 目标自定义类型 id。 */
+    private val accountGroupIds = mutableMapOf<Long, Int>()
+    /** 源 books 为空的账户应保持「全部账本通用」（目标 books 为空列表）。 */
+    private val globalAccountIds = mutableSetOf<Long>()
+    /** 源里以本地图片文件保存的账户/分类自定义图标（映射为一点记可读路径）。 */
+    private var accountIconOverrides: Map<Long, String> = emptyMap()
+    private var categoryIconOverrides: Map<Long, String> = emptyMap()
+    private var subCategoryIconOverrides: Map<Long, String> = emptyMap()
 
     private fun lookup(table: String, id: Long) = sourceIndex[table]?.get(id)
 
@@ -205,15 +226,16 @@ internal class LchImporter(
                 importCategories()
                 targets.values.forEach { it.seedCategories() }
                 importBookDefaults()
+                importAccountGroups()
                 importAccounts()
                 importAppConfigRows()
                 importConfig()
-                importAccountGroups()
                 importChartSummaries()
                 importLocationsAndLinks()
                 importCycles(images)
                 val byAccount = mutableMapOf<Long, MutableList<DetailEntity>>()
                 importDetails(images, byAccount)
+                resolveCycleLinks()
                 importBudgetGroups()
                 importBudgets()
                 importLegacyBudgets()
@@ -226,15 +248,21 @@ internal class LchImporter(
                 importCommonData()
                 restoreAccountBookRelations()
 
-                for (id in accounts.values) {
+                for ((oldAccountId, id) in accounts) {
                     val entity = requireNotNull(db.accountDao().find(id))
-                    entity.books = accountBooks.getValue(id).toList()
-                    entity.balance = AccountRepository.balanceOf(id, byAccount[id].orEmpty())
+                    val oldAccount = lookup("AccountEntity", oldAccountId)
+                    entity.books = if (oldAccountId in globalAccountIds) emptyList()
+                    else accountBooks[id].orEmpty().toList()
+                    val balance = AccountRepository.balanceOf(id, byAccount[id].orEmpty())
+                    entity.balance = balance
+                    entity.balanceCurrency = balance
+                    val oldShare = oldAccount?.long("shareId") ?: 0L
+                    entity.shareId = if (oldShare > 0L) accounts[oldShare] ?: 0L else 0L
                     db.accountDao().update(entity)
                 }
                 db.appConfigDao().put(AppConfigEntity(imported, books.values.joinToString(",")))
                 LchImportResult(
-                    bookId = activeTargetBookId(),
+                    bookId = preferredTargetBookId.takeIf { it > 0L } ?: activeTargetBookId(),
                     details = source.count,
                     photos = photos?.imported ?: 0,
                     missingPhotos = photos?.missing ?: 0
@@ -266,6 +294,33 @@ internal class LchImporter(
             val refs = LchPhotos.parse(LchCycleDataConverter.image(row.text("data")))
             if (refs.isNotEmpty()) cycleImages[row.id] = map(refs)
         }
+        fun mapIcon(raw: String?, account: Boolean): String? {
+            if (raw == null || !LchPhotos.isLocalImage(raw)) return null
+            val entry = raw.trim().removePrefix("file:")
+            val mapped = if (photos != null) photos.map(listOf(entry)).firstOrNull() else null
+            return when {
+                !account -> if (mapped == null) entry
+                    else if (LchPhotos.isRemote(mapped)) mapped else photos!!.absolute(mapped)
+                mapped == null -> com.oentap.ledger.core.util.AccountIconBinder.FILE_PREFIX + entry
+                LchPhotos.isRemote(mapped) -> mapped
+                else -> com.oentap.ledger.core.util.AccountIconBinder.FILE_PREFIX + photos!!.absolute(mapped)
+            }
+        }
+        val accountIcons = HashMap<Long, String>()
+        for (row in source.rows["AccountEntity"].orEmpty()) {
+            mapIcon(row.text("icon"), account = true)?.let { accountIcons[row.id] = it }
+        }
+        accountIconOverrides = accountIcons
+        val typeIcons = HashMap<Long, String>()
+        for (row in source.rows["TypeEntity"].orEmpty()) {
+            mapIcon(row.text("icon"), account = false)?.let { typeIcons[row.id] = it }
+        }
+        categoryIconOverrides = typeIcons
+        val subIcons = HashMap<Long, String>()
+        for (row in source.rows["ItemTypeEntity"].orEmpty()) {
+            mapIcon(row.text("icon"), account = false)?.let { subIcons[row.id] = it }
+        }
+        subCategoryIconOverrides = subIcons
         return PreparedImages(details, cycleImages)
     }
 
@@ -277,13 +332,15 @@ internal class LchImporter(
     }
 
     private suspend fun unusedDefaultAccount(): AccountEntity? {
-        for (account in db.accountDao().all()) {
-            if (account.name == "现金" && account.type == AccountEntity.TYPE_CASH &&
-                account.icon == "Money" && account.books.isEmpty() &&
+        val candidates = db.accountDao().all().filter { account ->
+            account.type == AccountEntity.TYPE_CASH && account.books.isEmpty() &&
                 account.balance == 0.0 && db.detailDao().countByAccount(account.id) == 0L
-            ) return account
         }
-        return null
+        // 兼容用户把初始「现金」改过名字：默认账户仍可按 id=1 或初始位置（order=0 + Money 图标）识别复用；
+        // 只有没有明细/余额/账本归属的空账户才会被复用，已有数据的现金账户不会被覆盖。
+        return candidates.firstOrNull { it.name == "现金" }
+            ?: candidates.firstOrNull { it.id == 1L }
+            ?: candidates.firstOrNull { it.order == 0L && it.icon == "Money" }
     }
 
     /**
@@ -296,9 +353,11 @@ internal class LchImporter(
         val rows = source.rows["CurrencyEntity"].orEmpty()
         if (rows.isEmpty()) return
         val dao = db.currencyDao()
-        val existing = dao.all()
-        val byCode = existing.filter { it.code.isNotBlank() }.associateBy { it.code.uppercase() }
-        val byName = existing.filter { it.name.isNotBlank() }.associateBy { it.name }
+        val existing = dao.all().toMutableList()
+        val byCode = existing.filter { it.code.isNotBlank() }.associateBy { it.code.uppercase() }.toMutableMap()
+        val byName = existing.filter { it.name.isNotBlank() }.associateBy { it.name }.toMutableMap()
+        val usedIds = existing.mapTo(mutableSetOf()) { it.id }
+        var nextId = maxOf(100L, (usedIds.maxOrNull() ?: 0L) + 1L)
         for (row in rows) {
             val oldId = row.long("id")
             if (oldId == 0L) {
@@ -310,21 +369,31 @@ internal class LchImporter(
             val match = byCode[code.uppercase()] ?: byName[name]
             val targetId = if (match != null) {
                 match.id
+            } else if (oldId !in usedIds) {
+                oldId
             } else {
-                val sameId = existing.firstOrNull { it.id == oldId }
-                if (sameId == null) oldId else 0L
+                while (nextId in usedIds) nextId++
+                nextId++
+                nextId - 1L
             }
             val entity = LchSupplementConverters.currency(row).copy(
                 id = targetId,
                 order = row.long("order").takeIf { it != 0L } ?: oldId
             )
             val inserted = dao.insert(entity)
-            currencies[oldId] = if (targetId > 0L) targetId else inserted
+            val actualId = if (targetId > 0L) targetId else inserted
+            usedIds.add(actualId)
+            currencies[oldId] = actualId
+            val saved = entity.copy(id = actualId)
+            if (saved.code.isNotBlank()) byCode[saved.code.uppercase()] = saved
+            if (saved.name.isNotBlank()) byName[saved.name] = saved
         }
     }
 
+    private val hasCurrencyRows by lazy { source.rows["CurrencyEntity"].orEmpty().isNotEmpty() }
+
     private fun currencyId(oldId: Int): Int =
-        currencies[oldId.toLong()]?.toInt() ?: oldId
+        currencies[oldId.toLong()]?.toInt() ?: if (hasCurrencyRows) 0 else oldId
 
     /** Pick an active imported book for post-import navigation and defaults. */
     private fun activeTargetBookId(preferredSourceId: Long = 0L): Long {
@@ -343,10 +412,12 @@ internal class LchImporter(
             val key = row.text("key") ?: continue
             if (key == imported) continue
             val raw = row.text("value") ?: ""
+            sourceAppConfigKeys.add(key)
             val value = when (key) {
                 "auto_book", "auto_notify_book", "default_book_id" -> remapStoredId(raw, books)
                 "refund_account_income", "refund_account_speeding", "default_account_id",
                 "auto_default_account" -> remapStoredId(raw, accounts)
+                "home_quick_entry" -> LchSupplementConverters.quickEntries(raw) ?: raw
                 else -> raw
             }
             db.appConfigDao().put(AppConfigEntity(key = key, value = value))
@@ -360,8 +431,10 @@ internal class LchImporter(
         val int = value.toIntOrNull()
         val long = value.toLongOrNull()
         val auto = AutoSettings.get(ctx)
+        val settings = Settings.get(ctx)
+        val extra = ExtraPrefs(ctx)
         when (key) {
-            "default_book_id" -> long?.let { Settings.get(ctx).currentBookId = it }
+            "default_book_id" -> long?.let { settings.currentBookId = it }
             "default_account_id" -> long?.let { auto.defaultAccountId = it }
             "auto_book" -> long?.let { auto.bookMode = it }
             "auto_notify_book" -> long?.let { auto.notifyBookId = it }
@@ -380,22 +453,94 @@ internal class LchImporter(
             "auto_tag_mode" -> int?.let { auto.tagMode = it }
             "auto_shop_mode" -> int?.let { auto.shopMode = it }
             "auto_member_mode" -> int?.let { auto.memberMode = it }
-            "auto_common_type" -> auto.commonType = bool
+            "auto_show_common_type", "auto_common_type" -> auto.commonType = bool
             "auto_show_balance_tip" -> auto.balanceTip = bool
             "auto_create_account" -> auto.autoCreateAccount = bool
-            "auto_check_on_launch" -> auto.checkOnLaunch = bool
+            "auto_setting", "auto_check_on_launch" -> auto.checkOnLaunch = bool
             "auto_direct_save" -> auto.directSave = bool
             "auto_confirm_panel" -> auto.confirmPanel = bool
-            "remark_link" -> ExtraPrefs(ctx).remarkLink = bool
-            "remark_link_empty" -> ExtraPrefs(ctx).remarkLinkEmpty = bool
-            "remark_common" -> ExtraPrefs(ctx).remarkCommon = bool
+            "remark_link" -> extra.remarkLink = bool
+            "remark_link_empty" -> extra.remarkLinkEmpty = bool
+            "remark_common" -> extra.remarkCommon = bool
+            // ---- 原版 AppConfig 全局显示/记账设置（一点记存于 Settings SharedPreferences）----
+            "bottom_bar_style" -> int?.let { settings.bottomBarStyle = it }
+            "remove_recent" -> settings.removeRecent = bool
+            "theme_amount" -> settings.amountColorRed = bool
+            "haptic" -> settings.keyboardHaptic = bool
+            "keyboard_show_calculate" -> settings.showCalculator = bool
+            "keyboard_desc" -> settings.keyboardDesc = bool
+            "keyboard_large" -> settings.keyboardLarge = bool
+            "date_format" -> settings.shortDateFormat = bool
+            "create_default_tab" -> int?.let { settings.defaultTab = it }
+            "image_quality_low" -> settings.imageQuality = if (bool) 0 else 1
+            "image_auto_delete" -> settings.imageAutoDelete = bool
+            "copy_save_time" -> settings.copySaveTime = bool
+            "tag_multi" -> settings.tagMulti = bool
+            "voice_remark" -> settings.voiceRemark = bool
+            "fab_position" -> int?.let { settings.fabPosition = it }
+            "long_click_action" -> int?.let { settings.longClickAction = it }
+            "click_detail_to_link" -> settings.linkPriority = bool
+            "hide_book" -> settings.hideBook = bool
+            "hide_system_type" -> settings.hideSystemType = bool
+            "hide_time" -> settings.showTime = !bool
+            "hide_member" -> settings.showMember = !bool
+            "hide_tag" -> settings.showTag = !bool
+            "hide_shop" -> settings.showShop = !bool
+            "hide_preferential" -> settings.showPreferential = !bool
+            "hide_currency" -> settings.showCurrency = !bool
+            "income_type" -> settings.showIncomeBig = bool
+            "hide_budget" -> settings.showBudget = !bool
+            "hide_budget_more" -> settings.homeBudgetHideMore = bool
+            "hide_quick_entry" -> settings.homeShowQuickEntry = !bool
+            "home_show_quick_entry" -> settings.homeShowQuickEntry = bool
+            "home_detail_count" -> int?.let { settings.homeDetailCount = it.coerceIn(0, 6) }
+            "home_refresh" -> int?.let { settings.homeRefresh = it }
+            "click_cover_to_book" -> settings.clickCoverToBook = bool
+            "calendar_show_lunar" -> settings.calendarLunar = bool
+            "calendar_heat_map" -> int?.let { settings.calendarHeatMap = it }
+            "chart_summary" -> settings.chartSummary = bool
+            "hide_shop_none" -> settings.chartShopEmpty = !bool
+            "hide_tag_none" -> settings.chartTagEmpty = !bool
+            "hide_home_bottom_tab" -> settings.showBottomBar = !bool
+            "icon_round" -> {
+                settings.roundAccountIcon = bool
+                settings.roundCategoryIcon = bool
+            }
+            "icon_round_account" -> settings.roundAccountIcon = bool
+            "icon_round_type" -> settings.roundCategoryIcon = bool
+            "change_account_by_type" -> settings.changeAccountByType = bool
+            "change_member_by_type" -> settings.changeMemberByType = bool
+            "item_show_account" -> settings.itemShowAccount = bool
+            "item_show_rec" -> settings.itemShowRec = bool
+            "item_show_remark" -> settings.itemShowRemark = bool
+            "item_show_image" -> settings.itemShowImage = bool
+            "item_show_tag" -> settings.itemShowTag = bool
+            "item_show_shop" -> settings.itemShowShop = bool
+            "item_show_member" -> settings.itemShowMember = bool
+            "item_show_type" -> settings.itemShowType = bool
+            "item_remark_single" -> settings.itemRemarkSingle = bool
+            "item_show_micrometer" -> settings.itemShowMicrometer = bool
+            "notify_create" -> settings.notifyCreate = bool
+            "notify_create_time" -> int?.let { settings.notifyCreateTime = it.coerceIn(0, 23) }
+            "notify_credit" -> settings.notifyCredit = bool
+            "notify_credit_time" -> int?.let { settings.notifyCreditTime = it.coerceIn(0, 23) }
+            "notify_borrow" -> settings.notifyBorrow = bool
+            "notify_borrow_time" -> int?.let { settings.notifyBorrowTime = it.coerceIn(0, 23) }
+            "type_count" -> int?.let { settings.typeCount = it }
+            "backup_max_count" -> int?.let {
+                com.oentap.ledger.transfer.TransferPrefs.get(ctx).backupMaxCount = it.coerceAtLeast(1)
+            }
+            "export_img_mode" -> int?.let {
+                com.oentap.ledger.transfer.TransferPrefs.get(ctx).exportImageMode = it.coerceIn(0, 2)
+            }
         }
     }
 
     private fun remapStoredId(raw: String, mapping: Map<Long, Long>): String {
         val old = raw.trim().toLongOrNull() ?: return raw
         if (old <= 0L) return raw
-        return mapping[old]?.toString() ?: raw
+        // 源 id 已被硬删除时不能保留旧数字，否则会静默指向目标中另一个新记录。
+        return mapping[old]?.toString() ?: "0"
     }
 
     /** Restore per-book chart notes, replacing an existing note with the same key/book. */
@@ -443,10 +588,15 @@ internal class LchImporter(
             homeRefresh = converted.homeRefresh
         )
         db.configDao().save(config)
+        // 原版 ConfigEntity.accountStyle：0=列表 / 1=双栏；一点记账户选择器读取 app_config 的 account_style。
+        db.appConfigDao().put(
+            AppConfigEntity("account_style", if (row.int("accountStyle") != 0) "1" else "0")
+        )
 
         val sourceBook = row.long("defaultBookId")
         val sourceAccount = row.long("defaultAccountId")
         val targetBook = activeTargetBookId(sourceBook)
+        preferredTargetBookId = targetBook
         val targetAccount = accounts[sourceAccount] ?: 0L
         if (targetBook > 0L) {
             db.appConfigDao().put(AppConfigEntity("default_book_id", targetBook.toString()))
@@ -456,11 +606,45 @@ internal class LchImporter(
         }
         context?.let { ctx ->
             val settings = Settings.get(ctx)
+            val extra = ExtraPrefs(ctx)
             if (targetBook > 0L) settings.currentBookId = targetBook
             settings.monthStartDay = config.monthStart
             row.intOrNull("weekStart")?.let { settings.weekStartDay = it.coerceIn(0, 6) + 1 }
             if (config.firstStart > 0L) settings.firstStart = config.firstStart
             if (targetAccount > 0L) AutoSettings.get(ctx).defaultAccountId = targetAccount
+            // 原版把首页/图表顺序保存为 {"list":[{type,order}]}；一点记实际读取的是逗号串。
+            LchSupplementConverters.homeOrder(converted.homeOrder)?.let { settings.homeOrder = it }
+            LchSupplementConverters.chartCards(converted.chartOrder)?.let { cards ->
+                extra.setChartCardOrder(cards.split(",").mapNotNull { it.trim().toIntOrNull() })
+            }
+            converted.homeRefresh?.let { settings.homeRefresh = it }
+            if ("hide_budget" !in sourceAppConfigKeys) settings.showBudget = !converted.hideBudget
+            if ("home_show_quick_entry" !in sourceAppConfigKeys && "hide_quick_entry" !in sourceAppConfigKeys) {
+                settings.homeShowQuickEntry = !converted.hideQuickEntry
+            }
+            settings.homeBudgetItem = !converted.hideBudgetItem
+            // 原版 ConfigEntity.notAutoBackupManage=true 表示关闭自动清理旧备份。
+            com.oentap.ledger.transfer.TransferPrefs.get(ctx).autoManageBackups =
+                !row.flag("notAutoBackupManage")
+            // 小组件配置：4.0.x 存在 ConfigEntity.voiceMapData；旧版默认账本的 dataConfig 也带这些字段。
+            val sourceDefaultBook = lookup("AccountBookEntity", sourceBook)
+            val widgetRaw = converted.voiceMapData ?: sourceDefaultBook?.text("dataConfig")
+            LchSupplementConverters.widgetData(widgetRaw)?.let { widget ->
+                com.oentap.ledger.appwidget.WidgetPrefs.save(
+                    ctx,
+                    com.oentap.ledger.appwidget.WidgetConfig(
+                        a1 = widget.a1,
+                        a2 = widget.a2,
+                        a3 = widget.a3,
+                        style = widget.style,
+                        action = widget.action,
+                        color = widget.color,
+                        alpha = widget.alpha,
+                        match = widget.match,
+                        book = if (widget.book > 0L) books[widget.book] ?: 0L else 0L
+                    )
+                )
+            }
         }
     }
 
@@ -468,25 +652,57 @@ internal class LchImporter(
     private suspend fun importAccountGroups() {
         val rows = source.rows["AccountGroupEntity"].orEmpty()
         if (rows.isEmpty()) return
-        val custom = JSONArray()
-        val order = rows.sortedWith(compareBy<LchRow> { it.long("order") }.thenBy { it.id })
-        val expand = order.joinToString(",") { row ->
-            row.id.toInt().toString() + ":" + if (row.flag("close")) "0" else "1"
-        }
-        order.forEach { row ->
-            if (row.id >= 100L && !row.text("name").isNullOrBlank()) {
-                custom.put(
-                    JSONObject()
-                        .put("id", row.id)
-                        .put("name", row.text("name"))
-                        .put("remark", row.text("remark").orEmpty())
-                        .put("order", row.long("order"))
-                )
+        // 合并已有自定义类型：按名称复用，否则分配不与现有 id 冲突的新 id。
+        val merged = ArrayList<JSONObject>()
+        val usedIds = mutableSetOf<Long>()
+        runCatching {
+            val existing = JSONArray(db.appConfigDao().get(ExtraKeys.CUSTOM_TYPES).orEmpty())
+            for (i in 0 until existing.length()) {
+                val obj = existing.optJSONObject(i) ?: continue
+                val id = obj.optLong("id", 0L)
+                val name = obj.optString("name", "")
+                if (id < 100L || name.isBlank()) continue
+                if (usedIds.add(id)) merged.add(JSONObject(obj.toString()))
             }
         }
-        if (custom.length() > 0) db.appConfigDao().put(AppConfigEntity(ExtraKeys.CUSTOM_TYPES, custom.toString()))
+        var nextId = maxOf(100L, (usedIds.maxOrNull() ?: 99L) + 1L)
+        val order = rows.sortedWith(compareBy<LchRow> { it.long("order") }.thenBy { it.id })
+        order.forEach { row ->
+            if (row.id >= 100L && !row.text("name").isNullOrBlank()) {
+                val name = row.text("name").orEmpty()
+                val existing = merged.firstOrNull { it.optString("name") == name }
+                val targetId = if (existing != null) {
+                    existing.optLong("id")
+                } else {
+                    while (nextId in usedIds) nextId++
+                    val id = nextId++
+                    usedIds.add(id)
+                    merged.add(
+                        JSONObject()
+                            .put("id", id)
+                            .put("name", name)
+                            .put("remark", row.text("remark").orEmpty())
+                            .put("order", row.long("order").takeIf { it != 0L } ?: id)
+                    )
+                    id
+                }
+                accountGroupIds[row.id] = targetId.toInt()
+            }
+        }
+        if (merged.isNotEmpty()) {
+            val array = JSONArray()
+            merged.forEach { array.put(it) }
+            db.appConfigDao().put(AppConfigEntity(ExtraKeys.CUSTOM_TYPES, array.toString()))
+        }
         if (order.isNotEmpty()) {
-            db.appConfigDao().put(AppConfigEntity(ExtraKeys.GROUP_ORDER, order.joinToString(",") { it.id.toString() }))
+            val expand = order.joinToString(",") { row ->
+                (accountGroupIds[row.id] ?: row.id.toInt()).toString() + ":" +
+                    if (row.flag("close")) "0" else "1"
+            }
+            val groupOrder = order.joinToString(",") { row ->
+                (accountGroupIds[row.id] ?: row.id.toInt()).toString()
+            }
+            db.appConfigDao().put(AppConfigEntity(ExtraKeys.GROUP_ORDER, groupOrder))
             db.appConfigDao().put(AppConfigEntity(ExtraKeys.GROUP_EXPAND, expand))
         }
     }
@@ -496,17 +712,29 @@ internal class LchImporter(
         val attachToBook = accountBelongsToBook(oldId, book)
         val existing = accounts[oldId]
         if (existing != null) {
-            if (attachToBook) accountBooks.getOrPut(existing) { mutableSetOf() }.add(book)
+            if (attachToBook && oldId !in globalAccountIds) {
+                accountBooks.getOrPut(existing) { mutableSetOf() }.add(book)
+            }
             return existing
         }
         val old = lookup("AccountEntity", oldId)
-        val record = old.importedAccount(oldId).copy(
+        val baseImported = old.importedAccount(oldId)
+        val imported = accountIconOverrides[oldId]?.let { baseImported.copy(icon = it) } ?: baseImported
+        val sourceType = old?.intOrNull("type")
+        val mappedType = when {
+            sourceType == null -> imported.type
+            sourceType in 0..7 -> imported.type
+            sourceType >= 100 -> accountGroupIds[sourceType.toLong()] ?: sourceType
+            else -> imported.type
+        }
+        val record = imported.copy(
+            type = mappedType,
             cardNum = old?.text("cardNum"),
             remark = old?.text("remark"),
             otherInfo = old?.text("otherInfo"),
             currency = currencyId(old?.int("currency") ?: 0),
             order = old?.long("order")?.takeIf { it != 0L } ?: (now + accounts.size),
-            limit = old?.amount("limit") ?: 0.0,
+            limit = if (old?.has("limit") == true) old.amount("limit") else 10000.0,
             maxLimit = old?.amount("maxLimit") ?: 0.0,
             billingDate = (old?.int("billingDate") ?: 1).coerceIn(1, 31),
             repayDate = (old?.int("repayDate") ?: 10).coerceIn(1, 31),
@@ -519,7 +747,7 @@ internal class LchImporter(
             isNotRanking = old?.flag("isNotRanking") == true,
             expireDate = old?.long("expireDate") ?: 0,
             expireShowOnly = old?.flag("expireShowOnly") == true,
-            notifyType = (old?.int("notifyType") ?: AccountEntity.NOTIFY_NONE).coerceIn(0, 3),
+            notifyType = (old?.intOrNull("notifyType") ?: AccountEntity.NOTIFY_CURRENT_AND_3).coerceIn(0, 3),
             canDelete = old?.intOrNull("canDelete")?.let { it != 0 } ?: true,
             isDelete = old?.flag("isDelete") == true,
             deleteState = old?.int("deleteState") ?: AccountEntity.DELETE_STATE_NORMAL,
@@ -544,7 +772,9 @@ internal class LchImporter(
             db.accountDao().insert(record)
         }
         accounts[oldId] = id
-        if (attachToBook) accountBooks.getOrPut(id) { mutableSetOf() }.add(book)
+        if (attachToBook && oldId !in globalAccountIds) {
+            accountBooks.getOrPut(id) { mutableSetOf() }.add(book)
+        }
         return id
     }
 
@@ -564,7 +794,7 @@ internal class LchImporter(
                 val name = row.text("name") ?: continue
                 tagGroups[row.id] = target.ensureTagGroup(
                     name = name,
-                    order = row.long("order"),
+                    order = row.long("order").takeIf { it != 0L } ?: row.id,
                     isDelete = row.flag("isDelete")
                 )
             }
@@ -572,7 +802,7 @@ internal class LchImporter(
                 val name = row.text("name") ?: continue
                 shopGroups[row.id] = target.ensureShopGroup(
                     name = name,
-                    order = row.long("order"),
+                    order = row.long("order").takeIf { it != 0L } ?: row.id,
                     isDelete = row.flag("isDelete")
                 )
             }
@@ -581,7 +811,7 @@ internal class LchImporter(
                 tags[row.id] = target.ensureTag(
                     name = name,
                     color = row.int("color"),
-                    order = row.long("order"),
+                    order = row.long("order").takeIf { it != 0L } ?: row.id,
                     groupId = tagGroups[row.long("groupId")] ?: 0L,
                     isMark = row.flag("isMark"),
                     markOrder = row.long("markOrder"),
@@ -593,7 +823,7 @@ internal class LchImporter(
                 shops[row.id] = target.ensureShop(
                     name = name,
                     icon = row.text("icon"),
-                    order = row.long("order"),
+                    order = row.long("order").takeIf { it != 0L } ?: row.id,
                     groupId = shopGroups[row.long("groupId")] ?: 0L,
                     isDelete = row.flag("isDelete")
                 )
@@ -603,7 +833,7 @@ internal class LchImporter(
                 members[row.id] = target.ensureMember(
                     name = name,
                     icon = row.text("icon"),
-                    order = row.long("order"),
+                    order = row.long("order").takeIf { it != 0L } ?: row.id,
                     isDefault = row.flag("isDefault"),
                     isDelete = row.flag("isDelete")
                 )
@@ -618,9 +848,9 @@ internal class LchImporter(
                 categories[row.id] = target.ensureCategory(
                     type = row.int("detailType"),
                     name = name,
-                    icon = row.text("icon"),
+                    icon = categoryIconOverrides[row.id] ?: row.text("icon"),
                     tint = row.int("tint"),
-                    order = row.long("order"),
+                    order = row.long("order").takeIf { it != 0L } ?: row.id,
                     isDelete = row.flag("isDelete")
                 )
             }
@@ -631,9 +861,9 @@ internal class LchImporter(
                     type = row.int("detailType"),
                     parent = parent,
                     name = name,
-                    icon = row.text("icon"),
+                    icon = subCategoryIconOverrides[row.id] ?: row.text("icon"),
                     tint = row.int("tint"),
-                    order = row.long("order"),
+                    order = row.long("order").takeIf { it != 0L } ?: row.id,
                     commonlyOrder = row.long("commonlyOrder"),
                     useCount = row.long("useCount"),
                     isDelete = row.flag("isDelete")
@@ -658,12 +888,14 @@ internal class LchImporter(
     private suspend fun importAccounts() {
         for (row in source.rows["AccountEntity"].orEmpty()) {
             val sourceBooks = (row.ids("books") + row.book).filter { it > 0 }.distinct()
-            val targetBooks = if (sourceBooks.isEmpty()) {
-                books.values.toList()
-            } else {
-                sourceBooks.mapNotNull { books[it] }
+            if (sourceBooks.isEmpty()) {
+                // 源账户属于全部账本（含 3.6 旧备份没有 books 字段）：目标保持 books 为空。
+                globalAccountIds.add(row.id)
+                val fallbackBook = activeTargetBookId()
+                if (fallbackBook > 0L) account(row.id, fallbackBook)
+                continue
             }
-            for (targetBook in targetBooks.distinct()) {
+            for (targetBook in sourceBooks.mapNotNull { books[it] }.distinct()) {
                 account(row.id, targetBook)
             }
         }
@@ -678,11 +910,12 @@ internal class LchImporter(
         for (row in source.rows["AccountEntity"].orEmpty()) {
             val targetAccount = accounts[row.id] ?: continue
             val sourceBooks = (row.ids("books") + row.book).filter { it > 0 }.distinct()
-            val targetBooks = if (sourceBooks.isEmpty()) {
-                books.values.toList()
-            } else {
-                sourceBooks.mapNotNull { books[it] }
-            }.distinct()
+            if (sourceBooks.isEmpty()) {
+                globalAccountIds.add(row.id)
+                accountBooks.remove(targetAccount)
+                continue
+            }
+            val targetBooks = sourceBooks.mapNotNull { books[it] }.distinct()
             // Keep a best-effort relation created from a detail when a malformed
             // source row points to an unknown book.
             if (targetBooks.isNotEmpty()) {
@@ -711,41 +944,52 @@ internal class LchImporter(
 
     private suspend fun importCycles(images: PreparedImages) {
         for (row in source.rows["CycleEntity"].orEmpty()) {
-            val targetBook = books[row.book] ?: continue
             val dataSource = row.text("data")
+            val dataBook = books[LchCycleDataConverter.bookId(dataSource)] ?: 0L
+            val targetBook = books[row.book] ?: dataBook.takeIf { it > 0L } ?: activeTargetBookId()
+            if (targetBook <= 0L) continue
             for (oldAccount in (listOf(row.long("accountId")) + LchCycleDataConverter.accountIds(dataSource))) {
                 account(oldAccount, targetBook)
             }
-            val data = LchCycleDataConverter.convert(
+            val mappedAccount = accounts[row.long("accountId")]
+                ?: LchCycleDataConverter.accountIds(dataSource).firstNotNullOfOrNull { accounts[it] }
+                ?: 0L
+            val converted = LchCycleDataConverter.convert(
                 source = dataSource,
                 bookId = targetBook,
                 mapId = { kind, oldId -> mapCycleId(kind, oldId) },
                 mapCurrency = { currencyId(it) },
                 mapImage = { images.cycles[row.id] ?: it },
-                fallbackTime = now
-            ) ?: continue
+                fallbackTime = row.long("startTime").takeIf { it > 0L } ?: now
+            )
+            // 小星解析失败只会标 error 并把 errorMsg 写成「明细解析失败」，任务行仍然保留显示；
+            // 这里同样不丢弃：data 为空也保留任务壳，避免历史/已结束任务整条消失。
+            val data = converted ?: LchCycleDataConverter.fallback(
+                targetBook, mappedAccount, row.long("startTime")
+            )
+            val failed = converted == null
             val id = db.cycleDao().insert(
                 CycleEntity(
                     bookId = targetBook,
-                    accountId = accounts[row.long("accountId")] ?: 0,
-                    cycleType = row.int("cycleType"),
-                    type = row.int("type"),
+                    accountId = mappedAccount,
+                    cycleType = row.intOrNull("cycleType") ?: CycleEntity.KIND_NORMAL,
+                    type = row.intOrNull("type") ?: CycleEntity.EVERY_MONTH,
                     num = row.int("num").takeIf { it > 0 } ?: 1,
                     startTime = row.long("startTime"),
                     endTime = row.long("endTime"),
-                    endMode = row.int("endMode"),
-                    executeCount = row.int("executeCount"),
+                    endMode = row.intOrNull("endMode") ?: CycleEntity.END_NEVER,
+                    executeCount = row.intOrNull("executeCount") ?: 1,
                     addCount = row.int("addCount"),
                     nextCreateTime = row.long("nextCreateTime"),
                     isPause = row.flag("isPause"),
-                    error = row.flag("error"),
-                    errorMsg = row.text("errorMsg"),
-                    order = row.long("order"),
+                    error = row.flag("error") || failed,
+                    errorMsg = row.text("errorMsg") ?: if (failed) "明细模板解析失败" else null,
+                    order = row.long("order").takeIf { it != 0L } ?: row.id,
                     data = data,
                     customList = row.text("customList"),
                     handleFee = row.amount("handleFee"),
-                    handleFeeType = row.int("handleFeeType"),
-                    recentType = row.int("recentType"),
+                    handleFeeType = row.intOrNull("handleFeeType") ?: CycleEntity.HANDLE_FEE_TYPE_AVG,
+                    recentType = row.intOrNull("recentType") ?: CycleEntity.RECENT_TYPE_FIRST,
                     handleFeeInLimit = row.flag("handleFeeInLimit"),
                     notIncludeSum = row.flag("notIncludeSum")
                 )
@@ -763,6 +1007,7 @@ internal class LchImporter(
             "shop" -> shops[oldId] ?: 0
             "member" -> members[oldId] ?: 0
             "tag" -> tags[oldId] ?: 0
+            "book" -> books[oldId] ?: 0
             else -> 0
         }
     }
@@ -808,8 +1053,12 @@ internal class LchImporter(
         source.deletedBooks.forEach { (book, rows) ->
             detailBooks[book] = (detailBooks[book].orEmpty() + rows)
         }
+        val fallbackTarget = targets.values.firstOrNull { it.book == preferredTargetBookId }
+            ?: targets.values.firstOrNull()
+        val sourceImportBillIds = source.rows["ImportBillEntity"].orEmpty().map { it.id }.toSet()
         for ((oldBook, rows) in detailBooks) {
-            val target = targets[oldBook] ?: continue
+            // 极老的备份可能把明细 accountBookId 写成 0：归入默认/首个导入账本而不是丢弃。
+            val target = targets[oldBook] ?: fallbackTarget ?: continue
             val ids = mutableListOf<Long>()
             for (row in rows) {
                 val detail = target.convert(row, images.details[row.id])
@@ -820,7 +1069,9 @@ internal class LchImporter(
                     byAccount.getOrPut(detail.account2Id) { mutableListOf() }.add(detail)
                 }
                 val insertedId = db.detailDao().insert(detail)
-                ids.add(insertedId)
+                detailIds[row.id] = insertedId
+                val oldCycle = row.long("cycleId")
+                if (oldCycle > 0L) pendingCycleLinks.add(Triple(insertedId, row.int("from"), oldCycle))
                 // In the original app an imported row keeps its ImportBill id in
                 // cycleId while from=4. Record the fresh Room id for the batch.
                 val sourceImportId = row.long("cycleId")
@@ -828,6 +1079,10 @@ internal class LchImporter(
                     importDetailIds.getOrPut(sourceImportId) { mutableListOf() }.add(insertedId)
                     importDetailBooks.putIfAbsent(sourceImportId, target.book)
                 }
+                // 属于源 ImportBill 批次的明细只归到该账单批次，避免与整本 .lch 批次重复。
+                val coveredByImportBill = !detail.isDelete && row.int("from") == 4 &&
+                    sourceImportId in sourceImportBillIds
+                if (!detail.isDelete && !coveredByImportBill) ids.add(insertedId)
             }
             if (ids.isNotEmpty()) {
                 val title = db.accountBookDao().find(target.book)?.name ?: source.name(oldBook)
@@ -846,6 +1101,23 @@ internal class LchImporter(
         }
     }
 
+    /**
+     * 源 DetailEntity.cycleId 是多态字段：from=3 指向周期任务；from=4 指向 ImportBill；
+     * from=5 的退款/差额明细（以及部分报销关联）指向原明细 id；其余也可能指向明细。
+     */
+    private suspend fun resolveCycleLinks() {
+        if (pendingCycleLinks.isEmpty()) return
+        for ((newId, from, oldTarget) in pendingCycleLinks) {
+            val target = when {
+                from == DetailEntity.FROM_IMPORT -> 0L
+                from == DetailEntity.FROM_CYCLE -> cycles[oldTarget] ?: 0L
+                else -> cycles[oldTarget] ?: detailIds[oldTarget] ?: 0L
+            }
+            val row = db.detailDao().findById(newId) ?: continue
+            if (row.cycleId != target) db.detailDao().update(row.copy(cycleId = target))
+        }
+    }
+
     private suspend fun importBudgets() {
         for ((oldBook, target) in targets) {
             val rows = rowsOf("BudgetItemEntity", oldBook)
@@ -858,15 +1130,15 @@ internal class LchImporter(
             if (targetDefault != null) {
                 if (sourceDefault != null) {
                     db.budgetDao().update(convertBudget(sourceDefault, target.book, defaultGroup).copy(id = targetDefault.id))
-                } else {
-                    db.budgetDao().delete(targetDefault.id)
                 }
             } else if (sourceDefault != null) {
                 db.budgetDao().insert(convertBudget(sourceDefault, target.book, defaultGroup))
             }
             for (row in rows) {
                 if (sourceDefault != null && row.id == sourceDefault.id) continue
-                db.budgetDao().insert(convertBudget(row, target.book, defaultGroup))
+                // 源数据若意外出现多条默认预算，只保留一条默认，其余降为普通预算。
+                val converted = convertBudget(row, target.book, defaultGroup)
+                db.budgetDao().insert(if (row.flag("isDefault")) converted.copy(isDefault = false) else converted)
             }
         }
     }
@@ -884,38 +1156,35 @@ internal class LchImporter(
             val fallbackGroup = ensureBudgetGroup(target.book)
             val existing = db.budgetDao().list(target.book)
             val existingDefault = existing.firstOrNull { it.isDefault }
+            // 原版 4.0.8 只把 type=0 的旧预算当作「本月预算」的默认金额来源
+            // （BudgetItemEntity.c 按 id 倒序取最新一条）；type=1/2 旧分类预算已不再展示。
             val legacyDefault = rows.filter { it.int("type") == 0 }
-                .minWithOrNull(compareBy<LchRow> { it.long("order") }.thenBy { it.id })
-            if (existingDefault != null && legacyDefault != null) {
-                db.budgetDao().update(convertLegacyBudget(legacyDefault, target.book, fallbackGroup).copy(id = existingDefault.id))
-            } else if (existingDefault == null && legacyDefault != null) {
-                db.budgetDao().insert(convertLegacyBudget(legacyDefault, target.book, fallbackGroup))
-            }
-            for (row in rows) {
-                if (legacyDefault != null && row.id == legacyDefault.id) continue
-                db.budgetDao().insert(convertLegacyBudget(row, target.book, fallbackGroup))
+                .maxWithOrNull(compareBy<LchRow> { it.text("date").orEmpty() }
+                    .thenBy { it.long("order") }.thenBy { it.id })
+                ?: continue
+            val converted = convertLegacyBudget(legacyDefault, target.book, fallbackGroup)
+            if (existingDefault != null) {
+                db.budgetDao().update(converted.copy(id = existingDefault.id))
+            } else {
+                db.budgetDao().insert(converted)
             }
         }
     }
 
     private suspend fun convertLegacyBudget(row: LchRow, book: Long, groupId: Long): BudgetItemEntity {
-        val sourceItemId = row.long("classItemTypeId")
-        val sourceTypeId = row.long("classTypeId")
-        val sourceItem = lookup("ItemTypeEntity", sourceItemId)
-        val sourceType = lookup("TypeEntity", sourceTypeId)
-        val targetItem = subCategories[sourceItemId] ?: 0L
-        val detailType = sourceType?.int("detailType")
-            ?: sourceItem?.int("detailType")
-            ?: 0
-        val name = when (row.int("type")) {
-            2 -> sourceItem?.text("name")
-            1 -> sourceType?.text("name")
-            else -> "本月预算"
-        }.orEmpty().ifBlank { "本月预算" }
-        val (start, end) = legacyBudgetRange(row.text("date"))
+        val calendar = Calendar.getInstance().apply {
+            set(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val start = calendar.timeInMillis
+        calendar.add(Calendar.MONTH, 1)
+        val end = calendar.timeInMillis - 1
         return BudgetItemEntity(
             bookId = book,
-            name = name,
+            name = "本月预算",
             amount = row.amount("limit"),
             speeding = row.amount("speeding"),
             type = BudgetItemEntity.TYPE_MONTH,
@@ -924,10 +1193,9 @@ internal class LchImporter(
             isRepeat = true,
             order = row.long("order"),
             groupId = groupId,
-            detailType = detailType,
-            isDefault = row.int("type") == 0,
-            showHome = row.int("type") == 0,
-            itemTypes = listOfNotNull(targetItem.takeIf { it > 0L })
+            detailType = 0,
+            isDefault = true,
+            showHome = true
         )
     }
 
@@ -958,6 +1226,7 @@ internal class LchImporter(
             val title = row.text("remark") ?: "小星导入记录"
             val sourceCount = row.long("count").toInt().takeIf { it > 0 } ?: 0
             val count = ids.size.takeIf { it > 0 } ?: sourceCount
+            if (ids.isEmpty() && sourceCount <= 0) continue
             val bookId = importDetailBooks[sourceId] ?: defaultBook
             db.importBatchDao().put(
                 ImportBatchEntity(
@@ -1227,27 +1496,40 @@ internal class LchImporter(
         importRestartConfig()
     }
 
-    /** Search history was an ObjectBox table in the source app and is a small
-     * SharedPreferences list in OneTap. Merge the newest source keywords. */
+    /**
+     * Search history was an ObjectBox table in the source app (scoped by bookId)
+     * and is a small SharedPreferences list in OneTap. Keep per-book lists and
+     * also a legacy merged list for old callers/tests.
+     */
     private suspend fun importSearchHistory() {
-        val imported = source.rows["SearchHistoryEntity"].orEmpty()
-            .mapNotNull { row ->
+        val rows = source.rows["SearchHistoryEntity"].orEmpty()
+        if (rows.isEmpty()) return
+        val prefs = context?.getSharedPreferences("search_history", Context.MODE_PRIVATE)
+        val fallbackBook = preferredTargetBookId.takeIf { it > 0L } ?: activeTargetBookId()
+        val byBook = rows.groupBy { row ->
+            books[row.long("bookId")] ?: fallbackBook
+        }
+        var legacyImported = emptyList<String>()
+        for ((targetBook, group) in byBook) {
+            val imported = group.mapNotNull { row ->
                 row.text("text")?.trim()?.takeIf { it.isNotEmpty() }
                     ?.let { it to row.long("order") }
-            }
-            .sortedByDescending { it.second }
-            .map { it.first }
-        if (imported.isEmpty()) return
-        val existing = context?.getSharedPreferences("search_history", Context.MODE_PRIVATE)
-            ?.getString("items", "")
-            ?.lines()
-            ?.filter { it.isNotBlank() }
-            .orEmpty()
-        val merged = (imported + existing).distinct().take(20)
-        val value = merged.joinToString("\n")
-        db.appConfigDao().put(AppConfigEntity("search_history", value))
-        context?.getSharedPreferences("search_history", Context.MODE_PRIVATE)
-            ?.edit()?.putString("items", value)?.apply()
+            }.sortedByDescending { it.second }.map { it.first }
+            legacyImported = legacyImported + imported
+            val key = "items_$targetBook"
+            val existing = (prefs?.getString(key, null) ?: db.appConfigDao().get("search_history_$targetBook").orEmpty())
+                .lines().filter { it.isNotBlank() }
+            val merged = (imported + existing).distinct().take(20)
+            val value = merged.joinToString("\n")
+            db.appConfigDao().put(AppConfigEntity("search_history_$targetBook", value))
+            prefs?.edit()?.putString(key, value)?.apply()
+        }
+        // 兼容旧版全局键：旧版本一点记搜索页只读 items。
+        val existingGlobal = prefs?.getString("items", "")?.lines()?.filter { it.isNotBlank() }.orEmpty()
+        val mergedGlobal = (legacyImported.distinct() + existingGlobal).distinct().take(20)
+        val globalValue = mergedGlobal.joinToString("\n")
+        db.appConfigDao().put(AppConfigEntity("search_history", globalValue))
+        prefs?.edit()?.putString("items", globalValue)?.apply()
     }
 
     private suspend fun importRemarks() {
@@ -1273,24 +1555,29 @@ internal class LchImporter(
     private suspend fun importFilters() {
         val rows = source.rows["CommonFilterEntity"].orEmpty()
         if (rows.isEmpty()) return
-        val importedJson = LchSupplementConverters.commonFilters(rows) { kind, oldId ->
-            when (kind) {
-                "book" -> books[oldId] ?: 0L
-                "itemType" -> subCategories[oldId] ?: 0L
-                "account" -> accounts[oldId] ?: 0L
-                "tag" -> tags[oldId] ?: 0L
-                "member" -> members[oldId] ?: 0L
-                "shop" -> shops[oldId] ?: 0L
-                else -> oldId
-            }
-        }
+        val importedJson = LchSupplementConverters.commonFilters(
+            rows,
+            mapId = { kind, oldId ->
+                when (kind) {
+                    "book" -> books[oldId] ?: 0L
+                    "itemType" -> subCategories[oldId] ?: 0L
+                    "account" -> accounts[oldId] ?: 0L
+                    "tag" -> tags[oldId] ?: 0L
+                    "member" -> members[oldId] ?: 0L
+                    "shop" -> shops[oldId] ?: 0L
+                    else -> oldId
+                }
+            },
+            mapCurrency = { currencyId(it) },
+            mapBook = { oldBook -> books[oldBook] ?: 0L }
+        )
         val imported = SavedFilter.listFromJson(importedJson)
         if (imported.isEmpty()) return
         val existingRaw = context?.let { ExtraPrefs(it).commonFilters }
             ?: db.appConfigDao().get("search_filter_common")
             ?: ""
         val existing = SavedFilter.listFromJson(existingRaw)
-        val merged = (existing + imported).distinctBy { it.name }
+        val merged = (existing + imported).distinctBy { Triple(it.name, it.bookId, it.from) }
         val json = SavedFilter.listToJson(merged)
         // Keep a Room copy for backup/import flows and update the live preferences when possible.
         db.appConfigDao().put(AppConfigEntity("search_filter_common", json))
@@ -1307,7 +1594,7 @@ internal class LchImporter(
         }.orEmpty()
         val usedIds = existing.mapNotNull { it.id.takeIf { id -> id > 0L } }.toMutableSet()
         var nextId = maxOf(System.currentTimeMillis(), (usedIds.maxOrNull() ?: 0L) + 1L)
-        val imported = rows.mapNotNull { row ->
+        val imported = rows.withIndex().mapNotNull { (index, row) ->
             val content = row.text("content") ?: return@mapNotNull null
             val sourceId = row.long("id")
             val id = if (sourceId > 0L && usedIds.add(sourceId)) sourceId else {
@@ -1319,7 +1606,8 @@ internal class LchImporter(
             SmsRecord(
                 id = id,
                 content = content,
-                time = row.long("time"),
+                // 小星 3.6 的 SmsEntity 没有 time 列；给旧短信一个可排序的近似时间。
+                time = row.long("time").takeIf { it > 0L } ?: (now - (rows.size - index)),
                 read = row.flag("read")
             ).also { SmsStore.fillParseState(it) }
         }
@@ -1348,7 +1636,8 @@ internal class LchImporter(
 
     /** Remap ids embedded in an automatic-accounting draft before it is stored. */
     private suspend fun remapDraftModel(raw: String): String? {
-        val draft = runCatching { Gson().fromJson(raw, AutoDraftModel::class.java) }.getOrNull()
+        val normalized = normalizeDraftMultiAccount(raw)
+        val draft = runCatching { Gson().fromJson(normalized, AutoDraftModel::class.java) }.getOrNull()
             ?: return null
         val parser = draft.data
         val sourceSelection = parser?.selection ?: draft.selection
@@ -1378,6 +1667,31 @@ internal class LchImporter(
         return Gson().toJson(converted)
     }
 
+    /** 源 a4.g 的字段被混淆为 f39a/f40b，目标 MultiAccountItem 使用 name/amount。 */
+    private fun normalizeDraftMultiAccount(raw: String): String {
+        val root = runCatching { com.google.gson.JsonParser.parseString(raw) }.getOrNull()
+            ?.takeIf { it.isJsonObject }?.asJsonObject ?: return raw
+        val data = root.get("data")?.takeIf { it.isJsonObject }?.asJsonObject ?: return raw
+        val multi = data.get("multiAccount")?.takeIf { it.isJsonArray }?.asJsonArray ?: return raw
+        val converted = com.google.gson.JsonArray()
+        for (element in multi) {
+            val item = element.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+            val copy = com.google.gson.JsonObject()
+            val name = item.get("name") ?: item.get("f39a") ?: item.get("a")
+            val amount = item.get("amount") ?: item.get("f40b") ?: item.get("b")
+            copy.addProperty("name", name?.takeIf { it.isJsonPrimitive }?.asString.orEmpty())
+            copy.addProperty(
+                "amount",
+                amount?.takeIf { it.isJsonPrimitive }?.let {
+                    runCatching { it.asDouble }.getOrNull() ?: 0.0
+                } ?: 0.0
+            )
+            converted.add(copy)
+        }
+        data.add("multiAccount", converted)
+        return root.toString()
+    }
+
     private suspend fun remapDraftSelection(source: DetailEntity): DetailEntity {
         val book = books[source.bookId] ?: books.values.firstOrNull() ?: 0L
         return source.copy(
@@ -1394,8 +1708,16 @@ internal class LchImporter(
             shopId = shopFor(source.shopId, book),
             linkId = links[source.linkId] ?: 0L,
             locationId = locations[source.locationId] ?: 0L,
-            refundAccountId = accounts[source.refundAccountId] ?: 0L,
-            cycleId = cycles[source.cycleId] ?: 0L,
+            refundAccountId = if (source.refundAccountId == -100L) -100L
+                else accounts[source.refundAccountId] ?: 0L,
+            memberAmount = LchSupplementConverters.remapMemberAmount(source.memberAmount) {
+                members[it] ?: 0L
+            },
+            cycleId = when (source.from) {
+                DetailEntity.FROM_IMPORT -> 0L
+                DetailEntity.FROM_CYCLE -> cycles[source.cycleId] ?: 0L
+                else -> cycles[source.cycleId] ?: detailIds[source.cycleId] ?: 0L
+            },
             isDelete = false
         )
     }
@@ -1434,11 +1756,18 @@ internal class LchImporter(
     }
 
     private suspend fun importRestartConfig() {
-        val row = source.rows["DetailRestartConfig"].orEmpty().firstOrNull() ?: return
-        val values = booleanArrayOf(
-            row.flag("clearAmount"), row.flag("clearImage"), row.flag("clearRemark"),
-            row.flag("clearDate"), row.flag("clearTag"), row.flag("clearShop"), row.flag("clearMember")
-        )
+        val row = source.rows["DetailRestartConfig"].orEmpty().firstOrNull()
+        val values = if (row != null) {
+            // 一点记 arrays.restart_config 顺序：金额、备注、图片、日期、标签、角色、商家。
+            booleanArrayOf(
+                row.flag("clearAmount"), row.flag("clearRemark"), row.flag("clearImage"),
+                row.flag("clearDate"), row.flag("clearTag"), row.flag("clearMember"), row.flag("clearShop")
+            )
+        } else {
+            // 兼容旧备份：重置项只存在 ConfigEntity.detailRestart 的 JSON 里。
+            val configRow = source.rows["ConfigEntity"].orEmpty().firstOrNull()
+            LchSupplementConverters.restartFlagsFromConfig(configRow?.text("detailRestart")) ?: return
+        }
         // The setting page still uses SharedPreferences. Keep a Room copy as a fallback
         // so the value is present even when this importer is used without an Activity context.
         db.appConfigDao().put(AppConfigEntity("detail_restart_config", values.joinToString(",")))
@@ -1484,10 +1813,9 @@ internal class LchImporter(
         suspend fun ensureTagGroup(name: String, order: Long, isDelete: Boolean? = null): Long {
             val existing = tagGroupByName[name]
             if (existing != null) {
-                if (isDelete != null) {
-                    db.tagGroupDao().find(existing)?.let {
-                        if (it.isDelete != isDelete) db.tagGroupDao().update(it.copy(isDelete = isDelete))
-                    }
+                db.tagGroupDao().find(existing)?.let { current ->
+                    val updated = current.copy(order = order, isDelete = isDelete ?: current.isDelete)
+                    if (updated != current) db.tagGroupDao().update(updated)
                 }
                 return existing
             }
@@ -1501,10 +1829,9 @@ internal class LchImporter(
         suspend fun ensureShopGroup(name: String, order: Long, isDelete: Boolean? = null): Long {
             val existing = shopGroupByName[name]
             if (existing != null) {
-                if (isDelete != null) {
-                    db.shopGroupDao().find(existing)?.let {
-                        if (it.isDelete != isDelete) db.shopGroupDao().update(it.copy(isDelete = isDelete))
-                    }
+                db.shopGroupDao().find(existing)?.let { current ->
+                    val updated = current.copy(order = order, isDelete = isDelete ?: current.isDelete)
+                    if (updated != current) db.shopGroupDao().update(updated)
                 }
                 return existing
             }
@@ -1526,10 +1853,16 @@ internal class LchImporter(
         ): Long {
             val existing = tagByName[name]
             if (existing != null) {
-                if (isDelete != null) {
-                    db.tagDao().find(existing)?.let {
-                        if (it.isDelete != isDelete) db.tagDao().update(it.copy(isDelete = isDelete))
-                    }
+                db.tagDao().find(existing)?.let { current ->
+                    val updated = current.copy(
+                        color = color,
+                        order = order,
+                        groupId = groupId,
+                        isMark = isMark,
+                        markOrder = markOrder,
+                        isDelete = isDelete ?: current.isDelete
+                    )
+                    if (updated != current) db.tagDao().update(updated)
                 }
                 return existing
             }
@@ -1558,10 +1891,14 @@ internal class LchImporter(
         ): Long {
             val existing = shopByName[name]
             if (existing != null) {
-                if (isDelete != null) {
-                    db.shopDao().find(existing)?.let {
-                        if (it.isDelete != isDelete) db.shopDao().update(it.copy(isDelete = isDelete))
-                    }
+                db.shopDao().find(existing)?.let { current ->
+                    val updated = current.copy(
+                        icon = icon ?: current.icon,
+                        order = order,
+                        groupId = groupId,
+                        isDelete = isDelete ?: current.isDelete
+                    )
+                    if (updated != current) db.shopDao().update(updated)
                 }
                 return existing
             }
@@ -1588,10 +1925,13 @@ internal class LchImporter(
         ): Long {
             val existing = memberByName[name]
             if (existing != null) {
-                if (isDelete != null) {
-                    db.memberDao().find(existing)?.let {
-                        if (it.isDelete != isDelete) db.memberDao().update(it.copy(isDelete = isDelete))
-                    }
+                db.memberDao().find(existing)?.let { current ->
+                    val updated = current.copy(
+                        icon = icon ?: current.icon,
+                        order = order,
+                        isDelete = isDelete ?: current.isDelete
+                    )
+                    if (updated != current) db.memberDao().update(updated)
                 }
                 if (isDefault) setDefaultMember(existing)
                 return existing
@@ -1624,10 +1964,14 @@ internal class LchImporter(
             val key = type to name
             val existing = categoryByName[key]
             if (existing != null) {
-                if (isDelete != null) {
-                    db.categoryDao().find(existing)?.let {
-                        if (it.isDelete != isDelete) db.categoryDao().update(it.copy(isDelete = isDelete))
-                    }
+                db.categoryDao().find(existing)?.let { current ->
+                    val updated = current.copy(
+                        icon = LchSupplementConverters.categoryIcon(icon) ?: current.icon,
+                        tint = tint,
+                        order = order,
+                        isDelete = isDelete ?: current.isDelete
+                    )
+                    if (updated != current) db.categoryDao().update(updated)
                 }
                 return existing
             }
@@ -1636,7 +1980,8 @@ internal class LchImporter(
                     bookId = book,
                     detailType = type,
                     name = name,
-                    icon = icon ?: DefaultData.categoryDefs(listOf(name)).firstOrNull()?.icon,
+                    icon = LchSupplementConverters.categoryIcon(icon)
+                        ?: DefaultData.categoryDefs(listOf(name)).firstOrNull()?.icon,
                     tint = tint,
                     order = order,
                     isDelete = isDelete ?: false
@@ -1660,10 +2005,16 @@ internal class LchImporter(
             val key = parent to name
             val existing = subCategoryByName[key]
             if (existing != null) {
-                if (isDelete != null) {
-                    db.subCategoryDao().find(existing)?.let {
-                        if (it.isDelete != isDelete) db.subCategoryDao().update(it.copy(isDelete = isDelete))
-                    }
+                db.subCategoryDao().find(existing)?.let { current ->
+                    val updated = current.copy(
+                        icon = LchSupplementConverters.categoryIcon(icon) ?: current.icon,
+                        tint = tint,
+                        order = order,
+                        commonlyOrder = commonlyOrder,
+                        useCount = useCount,
+                        isDelete = isDelete ?: current.isDelete
+                    )
+                    if (updated != current) db.subCategoryDao().update(updated)
                 }
                 return existing
             }
@@ -1673,7 +2024,7 @@ internal class LchImporter(
                     categoryId = parent,
                     detailType = type,
                     name = name,
-                    icon = icon ?: name,
+                    icon = LchSupplementConverters.categoryIcon(icon) ?: name,
                     tint = tint,
                     order = order,
                     commonlyOrder = commonlyOrder,
@@ -1689,9 +2040,12 @@ internal class LchImporter(
             val defaults = DefaultData.defsOf(0) + DefaultData.defsOf(1) +
                 DefaultData.categoryDefs(listOf("转账", "借贷", "系统"))
             for (def in defaults) {
-                val parent = ensureCategory(def.detailType, def.name, def.icon)
+                val existingParent = categoryByName[def.detailType to def.name]
+                val parent = existingParent ?: ensureCategory(def.detailType, def.name, def.icon)
                 for ((name, _) in def.subs) {
-                    ensureSubCategory(def.detailType, parent, name, name)
+                    if (subCategoryByName[parent to name] == null) {
+                        ensureSubCategory(def.detailType, parent, name, name)
+                    }
                 }
             }
         }
@@ -1720,6 +2074,29 @@ internal class LchImporter(
             val tagIds = row.ids("tagIds").mapNotNull { tagFor(it, book) }
             val memberIds = row.ids("memberIds").mapNotNull { memberFor(it, book) }
             val amount = row.amount("amount")
+            val from = row.intOrNull("from")?.takeIf { it in 0..8 } ?: DetailEntity.FROM_NORMAL
+            val accountId = account(row.long("accountId"), book)
+            val account2Id = account(row.long("account2Id"), book)
+            val currency = currencyId(row.int("currency"))
+            val baseCurrency = currencyId(row.int("baseCurrency"))
+            val currencyAmount = row.amount("currencyAmount")
+                .takeUnless { it == 0.0 && amount != 0.0 } ?: amount
+            val baseCurrencyAmount = row.amount("baseCurrencyAmount")
+                .takeUnless { it == 0.0 && amount != 0.0 } ?: amount
+            val accountCurrency = if (accountId > 0L) db.accountDao().find(accountId)?.currency else null
+            val account2Currency = if (account2Id > 0L) db.accountDao().find(account2Id)?.currency else null
+            fun accountAmount(raw: Double, accountCur: Int?): Double {
+                if (raw != 0.0) return raw
+                return when (accountCur) {
+                    null -> currencyAmount
+                    currency -> currencyAmount
+                    baseCurrency -> baseCurrencyAmount
+                    else -> currencyAmount
+                }
+            }
+            val rawRefundAccount = row.long("refundAccountId")
+            val refundAccountId = if (rawRefundAccount == -100L) -100L
+                else account(rawRefundAccount, book)
             return DetailEntity(
                 bookId = book,
                 time = row.long("time"),
@@ -1729,15 +2106,15 @@ internal class LchImporter(
                 typeName = typeName,
                 itemTypeId = subId,
                 itemTypeName = subName,
-                accountId = account(row.long("accountId"), book),
-                account2Id = account(row.long("account2Id"), book),
-                accountAmount = row.amount("accountAmount").takeUnless { it == 0.0 } ?: amount,
-                accountAmount2 = row.amount("accountAmount2").takeUnless { it == 0.0 } ?: amount,
-                    currency = currencyId(row.int("currency")),
-                currencyAmount = row.amount("currencyAmount"),
+                accountId = accountId,
+                account2Id = account2Id,
+                accountAmount = accountAmount(row.amount("accountAmount"), accountCurrency),
+                accountAmount2 = accountAmount(row.amount("accountAmount2"), account2Currency),
+                currency = currency,
+                currencyAmount = currencyAmount,
                 currencyRate = row.amount("currencyRate").toFloat(),
-                baseCurrency = currencyId(row.int("baseCurrency")),
-                baseCurrencyAmount = row.amount("baseCurrencyAmount"),
+                baseCurrency = baseCurrency,
+                baseCurrencyAmount = baseCurrencyAmount,
                 balanceAmount = row.amount("balanceAmount"),
                 remark = row.text("remark"),
                 img = img,
@@ -1746,22 +2123,25 @@ internal class LchImporter(
                     ?: row.text("tagName"),
                 tagIds = tagIds,
                 memberIds = memberIds,
-                memberAmount = row.text("memberAmount"),
+                memberAmount = LchSupplementConverters.remapMemberAmount(row.text("memberAmount")) {
+                    members[it] ?: 0L
+                },
                 shopName = shopName,
                 shopId = shopId,
                 linkId = links[row.long("linkId")] ?: 0,
                 locationId = locations[row.long("locationId")] ?: 0,
-                from = row.intOrNull("from")?.takeIf { it in 0..8 } ?: DetailEntity.FROM_IMPORT,
+                from = from,
                 isReimbursement = row.flag("isReimbursement"),
                 bx = row.int("bx"),
                 bxAmount = row.amount("bxAmount"),
                 bxCurrencyAmount = row.amount("bxCurrencyAmount"),
                 refundAmount = row.amount("refundAmount"),
                 refundCurrencyAmount = row.amount("refundCurrencyAmount"),
-                refundAccountId = account(row.long("refundAccountId"), book),
+                refundAccountId = refundAccountId,
                 preferentialAmount = row.amount("preferentialAmount"),
                 installment = row.int("installment"),
-                cycleId = cycles[row.long("cycleId")] ?: 0,
+                // 源 cycleId 是多态字段，待全部明细插入后由 resolveCycleLinks() 回填。
+                cycleId = 0,
                 borrowDate = row.long("borrowDate"),
                 isPre = row.flag("isPre"),
                 isNotInclude = row.flag("isNotInclude"),

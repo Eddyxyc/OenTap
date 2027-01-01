@@ -17,6 +17,16 @@ object CategoryIcon {
         customMap[icon]?.let { return it }
         // TypeIconActivity 现在直接保存 drawable 资源名（如 ic_food_zaocan），按名查表
         drawableMap[icon]?.let { return it }
+        // 兼容小星备份里的自定义图标键 iw7c_1..155（对应 ic_type_custom1..154 / ic_default_budget）
+        Regex("""^iw7c_(\d+)$""").matchEntire(icon)?.let { match ->
+            val index = match.groupValues[1].toIntOrNull()
+            val key = when {
+                index == 155 -> "ic_default_budget"
+                index != null && index in 1..154 -> "ic_type_custom$index"
+                else -> null
+            }
+            if (key != null) drawableMap[key]?.let { return it }
+        }
         return when (icon) {
             "Food" -> R.drawable.ot_meal
             "Car" -> R.drawable.ot_car
@@ -95,5 +105,11 @@ object CategoryIcon {
         group(R.drawable.ot_play, "娱乐", "电影", "游戏", "休闲娱乐", "网游电玩", "影视会员", "麻将棋牌", "聚会玩乐", "KTV", "歌舞演出", "娱乐其它")
         group(R.drawable.ot_stats, "投资", "理财", "股票", "理财产品", "P2P", "出资", "证券期货", "投资其它")
         group(R.drawable.ot_pie, "基金")
+        // 小星 l3.b 图标表里的剩余键
+        group(R.drawable.ic_type_card, "其它")
+        group(R.drawable.ic_type_medical, "医教其它")
+        group(R.drawable.ic_play_ktv, "卡拉OK")
+        group(R.drawable.ic_type_home, "生活其它")
+        group(R.drawable.ic_food_shuiguo, "饮料水果")
     }
 }

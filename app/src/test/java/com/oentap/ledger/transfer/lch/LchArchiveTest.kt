@@ -24,7 +24,8 @@ class LchArchiveTest {
         assertEquals(AccountEntity.TYPE_CASH, wallet.importedAccount(2).type)
         assertEquals("微信钱包", wallet.importedAccount(2).icon)
         val other = LchRow(3, mapOf("name" to "余额宝", "type" to 101, "icon" to "file:unknown.jpg"))
-        assertEquals("余额宝", other.importedAccount(3).icon)
+        // 4.0.8 会把自定义图片图标文件名保存在 icon 里；保留原值，界面用占位图显示。
+        assertEquals("file:unknown.jpg", other.importedAccount(3).icon)
         assertEquals(AccountEntity.TYPE_NET, other.importedAccount(3).type)
     }
 

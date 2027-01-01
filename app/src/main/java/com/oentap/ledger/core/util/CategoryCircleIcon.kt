@@ -89,7 +89,7 @@ object CategoryCircleIcon {
         isNotInclude: Boolean,
         tint: Int = 0
     ) {
-        if (CategoryIconBinder.isImage(icon)) {
+        if (CategoryIconBinder.hasImage(icon)) {
             CategoryIconBinder.bind(imageView, icon)
             return
         }

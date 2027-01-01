@@ -877,6 +877,9 @@ class DetailCreateActivity : BaseActivity(), OnKbConfirmListener, OnKbTextChange
         tab.notIncludeBudget = tpl.isReimbursement
         tab.isPre = tpl.isPre
         tab.preferentialAmount = tpl.preferentialAmount
+        tab.handlingFee = tpl.handlingFee
+        tab.handlingFeeOutInclude = tpl.outIncludeHandlingFee
+        tab.interest = tpl.interest
         state.time = tpl.time
         state.remark = tpl.remark.orEmpty()
         state.images = DetailPhotoStore.read(tpl.img)
@@ -1500,7 +1503,22 @@ class DetailCreateActivity : BaseActivity(), OnKbConfirmListener, OnKbTextChange
             // 原版 DetailCreateActivity.doSave：isForCycle 时只把表单转成 CycleDetailModel 回传，
             // 不落库（周期/分期页面保存时再生成任务和明细）。
             if (forCycle) {
-                val model = com.oentap.ledger.budget.cycle.CycleDetailModel.fromDetail(entity)
+                // 原版保存页生成周期模板时使用「输入金额 + 手续费/利息」原值，实际执行周期任务时
+                // 才由 c3.m.j / c3.i 拆出衍生明细；这里不能把已扣过费的本金写进模板。
+                val raw = entity.copy(
+                    amount = amount,
+                    currencyAmount = detailCurrencyAmount,
+                    accountAmount = if (state.currency > 0 && tab.accountAmount > 0.0) tab.accountAmount else amount,
+                    accountAmount2 = if (state.isTransfer() && tab.accountAmount2 > 0.0) tab.accountAmount2 else amount
+                )
+                val model = com.oentap.ledger.budget.cycle.CycleDetailModel.fromDetail(
+                    raw,
+                    handlingFee = tab.handlingFee,
+                    outIncludeHandlingFee = tab.handlingFeeOutInclude,
+                    interest = if (type == DetailEntity.TYPE_BORROW &&
+                        (tab.itemTypeName == "还款" || tab.itemTypeName == "收款")
+                    ) tab.interest else 0.0
+                )
                 val out = android.content.Intent().apply {
                     putExtra(RESULT_CYCLE_DATA, model.toJson())
                 }

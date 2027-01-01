@@ -884,6 +884,10 @@ open class DetailListActivity : BaseActivity() {
         fun startForCycle(context: Context, cycleId: Long, installment: Boolean = false) {
             val intent = Intent(context, DetailListActivity::class.java).apply {
                 putExtra(EXTRA_CYCLE_ID, cycleId)
+                // 原版 CycleListActivity.start：DetailQueryModel.F=true（跨账本）、
+                // f1865x=3（只显示周期生成的明细），避免周期挂账本与明细账本不一致时为空。
+                putExtra(EXTRA_CROSS_BOOK, true)
+                putExtra(EXTRA_FROM, DetailEntity.FROM_CYCLE)
                 putExtra(
                     EXTRA_TITLE,
                     context.getString(

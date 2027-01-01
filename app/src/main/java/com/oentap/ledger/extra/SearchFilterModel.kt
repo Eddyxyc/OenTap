@@ -208,8 +208,21 @@ data class DetailFilter(
 /** 常用筛选方案（原版 CommonFilterEntity：名称 + 条件）。 */
 data class SavedFilter(
     var name: String = "",
-    var filter: DetailFilter = DetailFilter()
+    var filter: DetailFilter = DetailFilter(),
+    /** 所属账本 id（原版 CommonFilterEntity.bookId 里的账本部分；0=旧版全局方案）。 */
+    var bookId: Long = 0L,
+    /** 来源页（0 搜索 / 1 报销 / 2 报表 / 3 账户 / 4 应收应付 / 5 日历；-1=旧版全局方案）。 */
+    var from: Int = -1
 ) {
+
+    /** 原版按「来源页 + 账本」隔离常用方案；旧版全局方案保持处处可见。 */
+    fun visibleIn(currentBookId: Long, currentFrom: Int): Boolean {
+        // Gson 反序列化旧 JSON 时没有默认构造器，缺失的 from 会变成 0；
+        // bookId=0 统一视为旧版全局方案/未绑定账本方案。
+        if (bookId == 0L) return true
+        if (bookId != currentBookId) return false
+        return from < 0 || from == currentFrom
+    }
 
     fun toJson(): String = Gson().toJson(this)
 

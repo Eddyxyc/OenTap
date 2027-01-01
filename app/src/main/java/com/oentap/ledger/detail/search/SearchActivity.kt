@@ -95,7 +95,8 @@ open class SearchActivity : GlassViewActivity() {
         filter = DetailFilter.fromJson(source?.getString(EXTRA_FILTER))?.takeUnless { it.isEmpty }
         pendingSelection = if (savedInstanceState != null) savedInstanceState.getLongArray(STATE_SELECTION)
             else intent.getLongExtra(EXTRA_BATCH_DETAIL_ID, 0L).takeIf { it > 0L }?.let { longArrayOf(it) }
-        history = historyPrefs.getString(KEY_HISTORY, "").orEmpty().lines().filter { it.isNotBlank() }
+        bookId = settings.currentBookId.takeIf { it > 0L } ?: 0L
+        history = loadHistory(bookId)
         setupList()
         setupSearchBar(autoFocus = savedInstanceState == null && filter == null && pendingSelection == null)
         search()
@@ -215,9 +216,20 @@ open class SearchActivity : GlassViewActivity() {
         if (keyword.isNotEmpty()) updateHistory((listOf(keyword) + (history - keyword)).take(HISTORY_MAX))
     }
 
+    private fun loadHistory(book: Long): List<String> {
+        val key = if (book > 0L) KEY_HISTORY + "_" + book else KEY_HISTORY
+        val raw = if (book > 0L && historyPrefs.contains(key)) {
+            historyPrefs.getString(key, "").orEmpty()
+        } else {
+            historyPrefs.getString(KEY_HISTORY, "").orEmpty()
+        }
+        return raw.lines().filter { it.isNotBlank() }
+    }
+
     private fun updateHistory(items: List<String>) {
         history = items
-        historyPrefs.edit().putString(KEY_HISTORY, items.joinToString("\n")).apply()
+        val key = if (bookId > 0L) KEY_HISTORY + "_" + bookId else KEY_HISTORY
+        historyPrefs.edit().putString(key, items.joinToString("\n")).apply()
     }
 
     private fun search(resetPosition: Boolean = true) {
@@ -264,7 +276,11 @@ open class SearchActivity : GlassViewActivity() {
             }
             val accounts = db.accountDao().all().associate { it.id to it.name }
             val icons = db.subCategoryDao().all().associate { it.id to it.icon }
-            bookId = books.first()
+            val firstBook = books.first()
+            if (bookId != firstBook) {
+                bookId = firstBook
+                history = loadHistory(bookId)
+            }
             loadedDetails = rows
             stats = summary
             adapter.renderer.accountNames = accounts

@@ -24,6 +24,11 @@ object CycleSchedule {
     /** 现在是否可以生成下一笔（原版 CycleEntity.g）。 */
     fun canExecute(cycle: CycleEntity, now: Long): Boolean {
         if (cycle.isPause) return false
+        return canAdvanceIgnoringPause(cycle, now)
+    }
+
+    /** 原版 CycleEntity.g：不看暂停状态（暂停任务也要推进 nextCreateTime 跳过暂停期次）。 */
+    fun canAdvanceIgnoringPause(cycle: CycleEntity, now: Long): Boolean {
         if (cycle.error) return false
         if (now < cycle.startTime) return false
         if (isFinished(cycle)) return false

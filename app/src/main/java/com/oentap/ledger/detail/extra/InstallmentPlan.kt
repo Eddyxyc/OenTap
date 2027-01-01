@@ -231,7 +231,7 @@ class CycleExtraRunner(private val db: AppDatabase) {
 
     /** 补齐所有到期的分期 / 亲情卡任务，返回生成的明细条数。 */
     suspend fun executeDue(now: Long = System.currentTimeMillis()): Int {
-        val due = db.cycleDao().listDue(now).filter { isExtraKind(it) }
+        val due = db.cycleDao().listDueForRun(now).filter { isExtraKind(it) }
         if (due.isEmpty()) return 0
         var generated = 0
         val touched = LinkedHashSet<Long>()
@@ -241,6 +241,20 @@ class CycleExtraRunner(private val db: AppDatabase) {
                 cycle.error = true
                 cycle.errorMsg = "明细模板解析失败"
                 db.cycleDao().update(cycle)
+                return@forEach
+            }
+            if (cycle.isPause) {
+                // 原版暂停任务也推进 nextCreateTime（跳过暂停期间期次，不生成明细）。
+                var moved = false
+                var guard = 0
+                while (CycleSchedule.canAdvanceIgnoringPause(cycle, now) &&
+                    guard < CycleEntity.MAX_GENERATE_PER_RUN
+                ) {
+                    CycleSchedule.advance(cycle)
+                    guard++
+                    moved = true
+                }
+                if (moved) db.cycleDao().update(cycle)
                 return@forEach
             }
             val rates = CurrencySnapshot.load(db, ExtraDb.bookCurrency(db, cycle.bookId))
@@ -275,6 +289,38 @@ class CycleExtraRunner(private val db: AppDatabase) {
         }
         ExtraDb.recompute(db, touched)
         return generated
+    }
+
+    /** 提前执行一期分期 / 亲情卡任务（由 CycleExecutor.executeOnce 委托）。 */
+    suspend fun executeOnce(cycleId: Long, now: Long = System.currentTimeMillis()): Boolean {
+        val cycle = db.cycleDao().find(cycleId) ?: return false
+        if (!isExtraKind(cycle) || cycle.isPause || CycleSchedule.isFinished(cycle)) return false
+        val template = CycleDetailModel.from(cycle.data) ?: run {
+            cycle.error = true
+            cycle.errorMsg = "明细模板解析失败"
+            db.cycleDao().update(cycle)
+            return false
+        }
+        if (existsGenerated(cycle)) return false
+        val rates = CurrencySnapshot.load(db, ExtraDb.bookCurrency(db, cycle.bookId))
+        val customs = InstallmentCustomCodec.fromJson(cycle.customList)
+        val accounts = when (cycle.cycleType) {
+            CycleEntity.KIND_FAMILY -> generateFamily(cycle, template, rates)
+            else -> generateInstallment(cycle, template, customs, rates)
+        }
+        if (accounts == null) {
+            cycle.error = true
+            cycle.errorMsg = "分期数据错误，请重新设置"
+            db.cycleDao().update(cycle)
+            return false
+        }
+        cycle.addCount++
+        CycleSchedule.advance(cycle)
+        cycle.error = false
+        cycle.errorMsg = null
+        db.cycleDao().update(cycle)
+        ExtraDb.recompute(db, accounts.toSet())
+        return true
     }
 
     /** 该期次是否已经生成过（避免与 budget.cycle.CycleExecutor 重复）。 */
@@ -319,7 +365,6 @@ class CycleExtraRunner(private val db: AppDatabase) {
             detail.time = CycleSchedule.occurrenceTime(cycle, template.time)
             detail.isDelete = false
             detail.isPre = false
-            detail.isNotInclude = cycle.notIncludeSum
             detail.preferentialAmount = if (index == 0) template.preferentialAmount else 0.0
             if (detail.accountId <= 0L) detail.accountId = cycle.accountId
             ExtraDetail.setCurrencyAmount(

@@ -89,18 +89,38 @@ internal object LchSupplementConverters {
     fun commonFilters(
         rows: Iterable<LchRow>,
         mapId: (kind: String, oldId: Long) -> Long = { _, id -> id }
+    ): String = commonFilters(rows, mapId, { it }, { it })
+
+    fun commonFilters(
+        rows: Iterable<LchRow>,
+        mapId: (kind: String, oldId: Long) -> Long,
+        mapCurrency: (Int) -> Int,
+        mapBook: (Long) -> Long = { it }
     ): String {
         val values = rows.mapNotNull { row ->
             val name = row.text("text") ?: return@mapNotNull null
-            val converted = convertFilterJson(row.text("filter"), mapId) ?: return@mapNotNull null
+            val converted = convertFilterJson(row.text("filter"), mapId, mapCurrency) ?: return@mapNotNull null
             val filter = runCatching {
                 val element: JsonElement = JsonParser.parseString(converted)
                 element.takeIf { it.isJsonObject }?.asJsonObject
             }.getOrNull() ?: return@mapNotNull null
-            FilterValue(name, filter, row.long("order"))
+            // 原版 bookId 把「来源页 + 账本」编码在一个 long 里：
+            // (from + 1) * 10^16 + 当前账本 id；旧格式没有编码时按普通账本 id 处理。
+            val rawBook = row.long("bookId")
+            val scale = 10_000_000_000_000_000L
+            val scopeFrom = if (rawBook >= scale) (rawBook / scale).toInt() - 1 else -1
+            val scopeBook = if (rawBook >= scale) rawBook % scale else rawBook
+            FilterValue(name, filter, row.long("order"), mapBook(scopeBook), scopeFrom)
         }
             .sortedWith(compareBy<FilterValue> { it.order }.thenBy { it.name })
-            .map { mapOf<String, Any>("name" to it.name, "filter" to it.filter) }
+            .map {
+                mapOf<String, Any>(
+                    "name" to it.name,
+                    "filter" to it.filter,
+                    "bookId" to it.bookId,
+                    "from" to it.from
+                )
+            }
         return gson.toJson(values)
     }
 
@@ -108,6 +128,12 @@ internal object LchSupplementConverters {
     fun convertFilterJson(
         source: String?,
         mapId: (kind: String, oldId: Long) -> Long = { _, id -> id }
+    ): String? = convertFilterJson(source, mapId, { it })
+
+    fun convertFilterJson(
+        source: String?,
+        mapId: (kind: String, oldId: Long) -> Long,
+        mapCurrency: (Int) -> Int
     ): String? {
         if (source.isNullOrBlank()) return null
         val input = runCatching { JsonParser.parseString(source).takeIf { it.isJsonObject }?.asJsonObject }
@@ -130,7 +156,13 @@ internal object LchSupplementConverters {
         copyLongIds(input, output, "f1765l", "shopIds", "shop", mapId)
         copyInts(input, output, "g", "froms")
         copyInts(input, output, "f1766m", "bx")
-        copyInts(input, output, "f1767n", "currencyIds")
+        val currencies = input.arrayValues("f1767n")
+            .mapNotNull { it.intOrNull() }
+            .map { mapCurrency(it) }
+            .distinct()
+        if (currencies.isNotEmpty()) {
+            output.add("currencyIds", JsonArray().apply { currencies.forEach(::add) })
+        }
         copyInts(input, output, "f1770q", "budgetFlags")
         copyInts(input, output, "f1773t", "preFlags")
         copyInts(input, output, "f1774u", "checkFlags")
@@ -142,6 +174,143 @@ internal object LchSupplementConverters {
         input.booleanValue("f1771r")?.let { output.addProperty("include", it) }
         input.booleanValue("f1776x")?.let { output.addProperty("image", it) }
         return gson.toJson(output)
+    }
+
+    /** 小组件配置（原版 ConfigEntity.DataConfig，4.0.x 存于 voiceMapData）。 */
+    data class WidgetData(
+        val a1: Int = 0,
+        val a2: Int = 3,
+        val a3: Int = 5,
+        val style: Int = 0,
+        val action: Int = 0,
+        val color: Boolean = false,
+        val alpha: Int = 90,
+        val match: Boolean = false,
+        val book: Long = 0L
+    )
+
+    /**
+     * 原版首页模块顺序 JSON（{"list":[{"order":0,"type":8},...]}）转成一点记
+     * Settings.homeOrder 使用的逗号串（按 order 排序的 type）。
+     */
+    fun homeOrder(raw: String?): String? {
+        val list = orderedList(raw) ?: return null
+        val types = list.mapIndexedNotNull { index, item ->
+            val type = item.intAny("type") ?: return@mapIndexedNotNull null
+            (item.intAny("order") ?: index) to type
+        }.sortedWith(compareBy<Pair<Int, Int>> { it.first }).map { it.second }
+        return types.takeIf { it.isNotEmpty() }?.joinToString(",")
+    }
+
+    /**
+     * 原版报表卡片顺序 JSON（type 4 支出 / 5 收入 / 6 结余 / 7 小结）转成一点记
+     * ExtraPrefs.chartHomeCards 使用的 0..3 逗号串。
+     */
+    fun chartCards(raw: String?): String? {
+        val list = orderedList(raw) ?: return null
+        val cards = list.mapIndexedNotNull { index, item ->
+            val type = item.intAny("type") ?: return@mapIndexedNotNull null
+            val card = when (type) {
+                in 4..7 -> type - 4
+                in 0..3 -> type
+                else -> return@mapIndexedNotNull null
+            }
+            (item.intAny("order") ?: index) to card
+        }.sortedWith(compareBy<Pair<Int, Int>> { it.first }).map { it.second }.distinct()
+        return cards.takeIf { it.isNotEmpty() }?.joinToString(",")
+    }
+
+    /** 原版首页快捷入口 JSON（{"list":[4,7,6,5]}）转成一点记 QuickEntryStore 需要的数组。 */
+    fun quickEntries(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        val root = runCatching { JsonParser.parseString(raw) }.getOrNull() ?: return null
+        val array = when {
+            root.isJsonArray -> root.asJsonArray
+            root.isJsonObject -> root.asJsonObject.get("list")?.takeIf { it.isJsonArray }?.asJsonArray
+            else -> null
+        } ?: return null
+        val ids = array.mapNotNull { it.intOrNull() }
+        return if (ids.isEmpty()) null else gson.toJson(ids)
+    }
+
+    /** 解析原版 DataConfig / 小组件配置 JSON，兼容 4.0.8 混淆字段名与语义字段名。 */
+    fun widgetData(raw: String?): WidgetData? {
+        if (raw.isNullOrBlank()) return null
+        val input = runCatching { JsonParser.parseString(raw) }.getOrNull()
+            ?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
+        if (input.size() == 0) return null
+        return WidgetData(
+            a1 = input.intAny("a1", "f2091a1") ?: 0,
+            a2 = input.intAny("a2", "f2092a2") ?: 3,
+            a3 = input.intAny("a3") ?: 5,
+            style = input.intAny("style") ?: 0,
+            action = input.intAny("action") ?: 0,
+            color = input.booleanValue("color") ?: false,
+            alpha = (input.intAny("alpha") ?: 90).coerceIn(0, 100),
+            match = input.booleanValue("match") ?: false,
+            book = input.longValue("book") ?: 0L
+        )
+    }
+
+    /**
+     * 旧版 ConfigEntity.detailRestart（DetailRestartClearConfig）字段名与
+     * DetailRestartConfig 不同；备份缺少实体表时作为回退。
+     * 返回顺序与一点记 arrays.restart_config 一致：金额、备注、图片、日期、标签、成员、商家。
+     */
+    fun restartFlagsFromConfig(raw: String?): BooleanArray? {
+        if (raw.isNullOrBlank()) return null
+        val input = runCatching { JsonParser.parseString(raw) }.getOrNull()
+            ?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
+        fun flag(key: String, default: Boolean) = input.booleanValue(key) ?: default
+        return booleanArrayOf(
+            flag("amount", true),
+            flag("remark", true),
+            flag("img", true),
+            flag("date", false),
+            flag("tag", false),
+            flag("member", false),
+            flag("shop", false)
+        )
+    }
+
+    /**
+     * 小星自定义图标键 iw7c_1..iw7c_155 对应资源 ic_type_custom1..154 / ic_default_budget；
+     * 一点记分类图标选择页使用资源名，这里在导入时统一成后者。其它内置键/图片路径原样保留。
+     */
+    fun categoryIcon(raw: String?): String? {
+        val value = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val match = Regex("""^iw7c_(\d+)$""").matchEntire(value) ?: return value
+        val index = match.groupValues[1].toIntOrNull()
+        return when {
+            index == 155 -> "ic_default_budget"
+            index != null && index in 1..154 -> "ic_type_custom$index"
+            else -> value
+        }
+    }
+
+    private fun orderedList(raw: String?): List<JsonObject>? {
+        if (raw.isNullOrBlank()) return null
+        val root = runCatching { JsonParser.parseString(raw) }.getOrNull() ?: return null
+        val list = when {
+            root.isJsonObject -> root.asJsonObject.get("list")?.takeIf { it.isJsonArray }?.asJsonArray
+            root.isJsonArray -> root.asJsonArray
+            else -> null
+        } ?: return null
+        val objects = list.mapNotNull { it.takeIf { element -> element.isJsonObject }?.asJsonObject }
+        return objects.takeIf { it.isNotEmpty() }
+    }
+
+    private fun JsonObject.intAny(vararg keys: String): Int? {
+        for (key in keys) {
+            val value = get(key) ?: continue
+            if (value.isJsonNull) continue
+            if (!value.isJsonPrimitive) continue
+            val primitive = value.asJsonPrimitive
+            val parsed = if (primitive.isNumber) runCatching { primitive.asInt }.getOrNull()
+                else primitive.asString.trim().toIntOrNull()
+            if (parsed != null) return parsed
+        }
+        return null
     }
 
     private fun copyLongIds(
@@ -165,7 +334,13 @@ internal object LchSupplementConverters {
         if (values.isNotEmpty()) output.add(targetKey, JsonArray().apply { values.forEach(::add) })
     }
 
-    private data class FilterValue(val name: String, val filter: JsonObject, val order: Long)
+    private data class FilterValue(
+        val name: String,
+        val filter: JsonObject,
+        val order: Long,
+        val bookId: Long,
+        val from: Int
+    )
 
     private fun JsonObject.arrayValues(key: String): List<JsonElement> {
         val value = get(key) ?: return emptyList()
@@ -210,5 +385,41 @@ internal object LchSupplementConverters {
             if (result != null) return result
         }
         return null
+    }
+
+    /**
+     * 明细 memberAmount JSON（原版 MemberAmountEntity$Data，字段 data[].{memberId,amount,custom}）
+     * 里的旧成员 id 重映射为一点记新 id；无法映射的条目丢弃。
+     */
+    fun remapMemberAmount(
+        raw: String?,
+        mapMember: (Long) -> Long
+    ): String? {
+        if (raw.isNullOrBlank()) return null
+        val root = runCatching { JsonParser.parseString(raw) }.getOrNull()
+            ?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
+        val key = when {
+            root.get("data")?.isJsonArray == true -> "data"
+            root.get("Data")?.isJsonArray == true -> "Data"
+            else -> return null
+        }
+        val items = root.getAsJsonArray(key)
+        val output = JsonArray()
+        for (element in items) {
+            if (!element.isJsonObject) continue
+            val item = element.asJsonObject
+            val oldId = item.get("memberId")?.longOrNull() ?: continue
+            val newId = mapMember(oldId)
+            if (newId <= 0L) continue
+            val copy = JsonObject()
+            copy.addProperty("memberId", newId)
+            item.get("amount")?.takeIf { it.isJsonPrimitive }?.let { copy.add("amount", it) }
+            item.get("custom")?.takeIf { it.isJsonPrimitive }?.let { copy.add("custom", it) }
+            output.add(copy)
+        }
+        if (output.size() == 0) return null
+        val result = JsonObject()
+        result.add(key, output)
+        return gson.toJson(result)
     }
 }

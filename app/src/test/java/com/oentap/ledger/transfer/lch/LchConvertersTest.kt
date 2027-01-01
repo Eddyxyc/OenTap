@@ -1,6 +1,7 @@
 package com.oentap.ledger.transfer.lch
 
 import com.oentap.ledger.budget.cycle.CycleDetailModel
+import com.oentap.ledger.detail.extra.InstallmentCustomCodec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -112,6 +113,32 @@ class LchConvertersTest {
             0
         )
         assertEquals(listOf(1L), preview.sourceBookIds)
+    }
+
+    @Test fun readsCycleTemplateBookIdFromBothFieldNameSets() {
+        assertEquals(8L, LchCycleDataConverter.bookId("""{"f2508m":8}"""))
+        assertEquals(9L, LchCycleDataConverter.bookId("""{"f1705m":9}"""))
+        assertEquals(0L, LchCycleDataConverter.bookId("""{"f2508m":0}"""))
+        assertEquals(0L, LchCycleDataConverter.bookId(null))
+    }
+
+    @Test fun fallsBackToMinimalValidCycleTemplate() {
+        val json = LchCycleDataConverter.fallback(bookId = 7, accountId = 5, time = 1234L)
+        val model = CycleDetailModel.from(json)
+        assertNotNull(model)
+        assertEquals(7L, model!!.bookId)
+        assertEquals(5L, model.accountId)
+        assertEquals(1234L, model.time)
+    }
+
+    @Test fun sharedInstallmentCustomListJsonIsCompatible() {
+        val json = """{"list":[{"index":0,"amount":2500.0,"fee":12.5}]}"""
+        val items = InstallmentCustomCodec.fromJson(json)
+        assertEquals(1, items.size)
+        assertEquals(0, items[0].index)
+        assertEquals(2500.0, items[0].amount, 0.0)
+        assertEquals(12.5, items[0].fee, 0.0)
+        assertTrue(InstallmentCustomCodec.fromJson(null).isEmpty())
     }
 
     private fun mapped(oldId: Long, kind: String): Long = oldId * 100 + kind.hashCode() % 7

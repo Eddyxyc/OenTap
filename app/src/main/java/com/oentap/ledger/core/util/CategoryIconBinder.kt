@@ -32,13 +32,23 @@ object CategoryIconBinder {
 
     fun pathOf(icon: String?): String? = icon?.removePrefix(FILE_PREFIX)?.takeIf { isImage(it) }
 
+    /** 自定义图片图标文件是否存在（.lch 不含图片，旧备份路径通常不存在）。 */
+    fun hasImage(icon: String?): Boolean {
+        val path = pathOf(icon) ?: return false
+        return try {
+            java.io.File(path).isFile
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     /**
      * 渲染图标。
      *
      * @return true 表示渲染的是自定义图片（调用方不要再给 ImageView 设 tint）
      */
     fun bind(view: ImageView, icon: String?, builtInRes: Int = CategoryIcon.of(icon)): Boolean {
-        val path = pathOf(icon)
+        val path = pathOf(icon)?.takeIf { hasImage(it) }
         if (path != null) {
             val round = Settings.get(view.context).roundCategoryIcon
             view.setPadding(0, 0, 0, 0)

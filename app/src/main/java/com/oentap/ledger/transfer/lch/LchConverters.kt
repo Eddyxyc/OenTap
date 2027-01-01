@@ -40,6 +40,19 @@ internal object LchCycleDataConverter {
             .distinct()
     }
 
+    /** 模板里的账本 id（旧版 f1705m / 4.0.x f2508m）；老数据 CycleEntity.bookId 可能为 0。 */
+    fun bookId(source: String?): Long {
+        val root = parseObject(source) ?: return 0L
+        return root.firstLong("f1705m", "f2508m")?.takeIf { it > 0 } ?: 0L
+    }
+
+    /** data 无法解析时仍保留周期任务壳，用最小模板让任务可见并可编辑/删除。 */
+    fun fallback(bookId: Long, accountId: Long, time: Long): String = CycleDetailModel(
+        time = time.takeIf { it > 0 } ?: System.currentTimeMillis(),
+        bookId = bookId,
+        accountId = accountId
+    ).toJson()
+
     fun convert(
         source: String?,
         bookId: Long,

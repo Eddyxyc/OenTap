@@ -251,6 +251,7 @@ internal class LchRow(val id: Long, values: Map<String, Any>) {
     private val values = values.toMutableMap()
 
     fun text(key: String) = (values[key] as? String)?.takeIf { it.isNotBlank() }
+    fun has(key: String) = values.containsKey(key)
     fun long(key: String) = (values[key] as? Number)?.toLong() ?: 0L
     fun intOrNull(key: String) = (values[key] as? Number)?.toInt()
     fun int(key: String) = intOrNull(key) ?: 0

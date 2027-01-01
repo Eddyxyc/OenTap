@@ -5,10 +5,12 @@ import com.oentap.ledger.data.AppDatabase
 import com.oentap.ledger.data.entity.CycleEntity
 import com.oentap.ledger.data.entity.DetailEntity
 import com.oentap.ledger.data.repo.LedgerRepository
+import com.oentap.ledger.detail.extra.FeeSplitter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import java.util.Calendar
 
 /**
@@ -27,7 +29,9 @@ class CycleExecutor(private val db: AppDatabase) {
         // 「法定工作日」类型的周期要先灌入节假日/调休配置（原版 LegalWorkDayConfig，
         // 本工程读 app_config.legal_work；没有配置时退回周一至周五）
         runCatching { CycleSchedule.setLegalWorkConfig(LegalWorkDay.load(db)) }
-        val due = db.cycleDao().listDue(now)
+        // 普通周期由本执行器负责；消费分期/账单分期/亲情卡交给 CycleExtraRunner，
+        // 否则会按整笔模板金额生成错误明细并与分期执行器竞态。
+        val due = db.cycleDao().listDueForRun(now).filter { it.cycleType == CycleEntity.KIND_NORMAL }
         if (due.isEmpty()) return Result(0, 0)
 
         val repository = LedgerRepository(db)
@@ -39,6 +43,23 @@ class CycleExecutor(private val db: AppDatabase) {
         var changedCycles = 0
 
         due.forEach { cycle ->
+            if (cycle.isPause) {
+                // 原版暂停任务仍会推进 nextCreateTime（跳过暂停期间的期次，不生成明细）。
+                var moved = false
+                var guard = 0
+                while (CycleSchedule.canAdvanceIgnoringPause(cycle, now) &&
+                    guard < CycleEntity.MAX_GENERATE_PER_RUN
+                ) {
+                    CycleSchedule.advance(cycle)
+                    guard++
+                    moved = true
+                }
+                if (moved) {
+                    db.cycleDao().update(cycle)
+                    changedCycles++
+                }
+                return@forEach
+            }
             val template = CycleDetailModel.from(cycle.data)
             if (template == null) {
                 cycle.error = true
@@ -51,8 +72,7 @@ class CycleExecutor(private val db: AppDatabase) {
             while (CycleSchedule.canExecute(cycle, now) && guard < CycleEntity.MAX_GENERATE_PER_RUN) {
                 guard++
                 val detail = buildDetail(cycle, template, categoryNames, subCategories, tagNames)
-                repository.save(detail)
-                touchedAccounts.add(detail.accountId)
+                touchedAccounts.addAll(saveGenerated(repository, template, detail))
                 cycle.addCount++
                 CycleSchedule.advance(cycle)
                 generated++
@@ -78,6 +98,9 @@ class CycleExecutor(private val db: AppDatabase) {
      */
     suspend fun executeOnce(cycleId: Long, now: Long = System.currentTimeMillis()): Boolean {
         val cycle = db.cycleDao().find(cycleId) ?: return false
+        if (cycle.cycleType != CycleEntity.KIND_NORMAL) {
+            return com.oentap.ledger.detail.extra.CycleExtraRunner(db).executeOnce(cycleId, now)
+        }
         if (cycle.isPause) return false
         if (CycleSchedule.isFinished(cycle)) return false
         val template = CycleDetailModel.from(cycle.data) ?: return false
@@ -85,12 +108,65 @@ class CycleExecutor(private val db: AppDatabase) {
         val subCategories = db.subCategoryDao().all().associateBy { it.id }
         val tagNames = db.tagDao().all().associate { it.id to it.name }
         val detail = buildDetail(cycle, template, categoryNames, subCategories, tagNames)
-        LedgerRepository(db).save(detail)
+        val repository = LedgerRepository(db)
+        val accounts = saveGenerated(repository, template, detail)
         cycle.addCount++
         CycleSchedule.advance(cycle)
         db.cycleDao().update(cycle)
-        if (detail.accountId > 0L) LedgerRepository(db).recomputeAccountBalance(detail.accountId)
+        accounts.forEach { if (it > 0L) repository.recomputeAccountBalance(it) }
         return true
+    }
+
+    /**
+     * 保存一条周期生成明细，并按原版 c3.m.j / c3.i 拆分模板里的手续费与利息：
+     * 转账手续费（正数支出 / 负数补贴）与借贷「还款/收款」利息会各拆成独立明细，
+     * 主明细只保留本金；衍生明细继承 from=周期、cycleId、日期，并挂到同一个关联组。
+     */
+    private suspend fun saveGenerated(
+        repository: LedgerRepository,
+        template: CycleDetailModel,
+        detail: DetailEntity
+    ): List<Long> {
+        val fee = templateFee(detail.detailType, template.handlingFee)
+        val interest = templateInterest(detail.detailType, detail.itemTypeName, template.interest)
+        if (abs(fee) > 0.0 || interest > 0.0) {
+            val split = FeeSplitter.adjustAmounts(
+                db = db,
+                bookId = detail.bookId,
+                amount = detail.amount,
+                currency = detail.currency,
+                currencyAmount = detail.currencyAmount,
+                accountAmount = detail.accountAmount,
+                accountAmount2 = detail.accountAmount2,
+                accountId = detail.accountId,
+                account2Id = if (detail.detailType == DetailEntity.TYPE_TRANSFER) detail.account2Id else 0L,
+                fee = fee,
+                outInclude = template.outIncludeHandlingFee,
+                interest = interest
+            )
+            detail.amount = split[0]
+            detail.currencyAmount = split[1]
+            detail.accountAmount = split[2]
+            detail.accountAmount2 = split[3]
+        }
+        repository.save(detail)
+        val affected = mutableListOf<Long>()
+        if (detail.accountId > 0L) affected.add(detail.accountId)
+        if (detail.account2Id > 0L) affected.add(detail.account2Id)
+        affected.addAll(FeeSplitter.createDerived(db, detail, fee, interest))
+        return affected
+    }
+
+    companion object {
+        /** 原版 c3.i 只在转账明细上处理模板手续费（正数支出 / 负数补贴）。 */
+        internal fun templateFee(detailType: Int, handlingFee: Double): Double =
+            if (detailType == DetailEntity.TYPE_TRANSFER) handlingFee else 0.0
+
+        /** 原版 c3.i 只在借贷「还款 / 收款」明细上处理模板利息。 */
+        internal fun templateInterest(detailType: Int, itemTypeName: String?, interest: Double): Double =
+            if (detailType == DetailEntity.TYPE_BORROW &&
+                (itemTypeName == "还款" || itemTypeName == "收款")
+            ) interest else 0.0
     }
 
     /** 组装一条周期明细。 */
@@ -110,7 +186,6 @@ class CycleExecutor(private val db: AppDatabase) {
         detail.isPre = false
         detail.isDelete = false
         detail.lastUpdateTime = System.currentTimeMillis()
-        if (cycle.notIncludeSum) detail.isNotInclude = true
         if (detail.accountId <= 0L) detail.accountId = cycle.accountId
         if (detail.currencyAmount == 0.0 && detail.amount != 0.0) detail.currencyAmount = detail.amount
         if (detail.accountAmount == 0.0) detail.accountAmount = detail.currencyAmount
