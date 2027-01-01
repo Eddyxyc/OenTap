@@ -16,7 +16,7 @@ import com.oentap.ledger.ui.BatchAction
 import kotlinx.coroutines.launch
 
 /**
- * 待报销列表（原版 com.cxincx.xxjz.setting.bx.BxWaitFragment）。
+ * 待报销列表。
  *
  * - 按月分组、可勾选（bx=1 的支出明细），底部「全选 + 合计 + 笔数 + 报销」
  * - 点复选框勾选，点整行进「记一笔」编辑（原版 setting/bx/g.java:38-47）

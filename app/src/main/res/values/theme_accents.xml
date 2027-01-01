@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- XML 控件跟随色板的强调色，夜间使用相同角色的深色值。 -->
+    <style name="OenTapAccentControls" parent="">
+        <item name="colorAccent">?attr/colorPrimary</item>
+        <item name="android:colorAccent">?attr/colorPrimary</item>
+        <item name="colorControlActivated">?attr/colorPrimary</item>
+        <item name="android:colorControlActivated">?attr/colorPrimary</item>
+        <item name="android:textColorLink">?attr/colorPrimary</item>
+    </style>
+
+    <style name="OenTapAccent" parent="">
+        <item name="colorSecondary">?attr/colorPrimary</item>
+        <item name="colorOnSecondary">?attr/colorOnPrimary</item>
+        <item name="colorSecondaryContainer">?attr/colorPrimaryContainer</item>
+        <item name="colorOnSecondaryContainer">?attr/colorOnPrimaryContainer</item>
+    </style>
+
+    <style name="OenTapAccent.Blue">
+        <item name="colorPrimary">#1661E0</item>
+        <item name="colorOnPrimary">@color/md_theme_onPrimary</item>
+        <item name="colorPrimaryContainer">@color/md_theme_primaryContainer</item>
+        <item name="colorOnPrimaryContainer">@color/md_theme_onPrimaryContainer</item>
+    </style>
+
+    <style name="OenTapAccent.Teal">
+        <item name="colorPrimary">#007564</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#C6F4E8</item>
+        <item name="colorOnPrimaryContainer">#005043</item>
+    </style>
+
+    <style name="OenTapAccent.Violet">
+        <item name="colorPrimary">#7245C9</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#ECE1FF</item>
+        <item name="colorOnPrimaryContainer">#482487</item>
+    </style>
+
+    <style name="OenTapAccent.Orange">
+        <item name="colorPrimary">#AB4B08</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#FFE4D0</item>
+        <item name="colorOnPrimaryContainer">#743000</item>
+    </style>
+
+    <style name="OenTapAccent.Rose">
+        <item name="colorPrimary">#B6346A</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#FFDDE9</item>
+        <item name="colorOnPrimaryContainer">#7F1344</item>
+    </style>
+
+    <style name="OenTapAccent.Green">
+        <item name="colorPrimary">#417327</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#DCF1C8</item>
+        <item name="colorOnPrimaryContainer">#234D10</item>
+    </style>
+</resources>

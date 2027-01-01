@@ -13,6 +13,6 @@
             android:layout_gravity="end|bottom" android:layout_margin="@dimen/fab_margin"
             android:contentDescription="@string/budget_create_label"
             app:shapeAppearanceOverlay="@style/OenTapRoundFab" app:srcCompat="@drawable/ot_add"
-            app:tint="@color/md_theme_onPrimary" app:backgroundTint="@color/md_theme_primary" />
+            app:tint="?attr/colorOnPrimary" app:backgroundTint="?attr/colorPrimary" />
     </FrameLayout>
 </LinearLayout>

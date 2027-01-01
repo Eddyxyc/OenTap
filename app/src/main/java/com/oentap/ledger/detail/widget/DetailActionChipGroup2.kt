@@ -9,7 +9,7 @@ import com.google.android.material.chip.ChipGroup
 import com.oentap.ledger.R
 
 /**
- * 自动记账页面的功能 Chip 组（原版 com.cxincx.xxjz.detail.widget.DetailActionChipGroup2）。
+ * 自动记账页面的功能 Chip 组。
  *
  * 类型 8..15：8 报销、9 退款、10 分期、11 预收、12 自定义、13 转入报销、
  * 14 转入退款支出、15 转入预收支出。

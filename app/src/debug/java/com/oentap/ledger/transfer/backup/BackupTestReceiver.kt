@@ -26,7 +26,7 @@ class BackupTestReceiver : BroadcastReceiver() {
                     // 触发一次真实备份，并把快照里各表条数打到日志（验证新表是否进快照）
                     val snapshot = runBlocking {
                         BackupManager(app).backupToFile(
-                            java.io.File(app.getExternalFilesDir(null), "数据备份/debug_probe.xxjzbak")
+                            java.io.File(LocalBackupStore.dir(app), "debug_probe${LocalBackupStore.EXT}")
                         )
                     }
                     Log.i(

@@ -78,7 +78,7 @@ internal suspend fun repairImportedAccounts(db: AppDatabase) {
     if (db.appConfigDao().get(marker) != null) return
     db.withTransaction {
         val dao = db.accountDao()
-        for (account in dao.legacyXlsAccounts()) {
+        for (account in dao.legacyXlsAccounts(ImportSource.XIAOXING_XLS.name)) {
             val original = AccountEntity(
                 id = account.id, name = account.name, type = account.type,
                 bookId = account.bookId, books = listOf(account.bookId), order = account.order,

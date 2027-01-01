@@ -9,7 +9,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 报销 / 预收预支列表的月份分组（对应原版 com.cxincx.xxjz.detail.vm.f）。
+ * 报销 / 预收预支列表的月份分组。
  *
  * 原版按 `o1.h.t(time)`（yyyy-MM）分组，组头显示「2026-11」+ 合计；
  * 展开/收起状态由适配器维护（见 [BxListAdapter]）。

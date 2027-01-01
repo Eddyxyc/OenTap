@@ -2,6 +2,7 @@ package com.oentap.ledger.appwidget
 
 import android.content.BroadcastReceiver
 import android.content.Context
+import com.oentap.ledger.app.PreferenceFiles
 import android.content.Intent
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -21,7 +22,7 @@ class SystemTimeReceiver : BroadcastReceiver() {
         val dayChanged = action == Intent.ACTION_TIME_CHANGED || action == Intent.ACTION_TIMEZONE_CHANGED
         if (action != Intent.ACTION_TIME_TICK && !dayChanged) return
         val today = dayKey(System.currentTimeMillis())
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = PreferenceFiles.open(context, PreferenceFiles.WIDGET)
         val last = prefs.getString(KEY_LAST_DAY, null)
         if (action == Intent.ACTION_TIME_TICK && today == last) return
         prefs.edit().putString(KEY_LAST_DAY, today).apply()
@@ -33,7 +34,6 @@ class SystemTimeReceiver : BroadcastReceiver() {
         SimpleDateFormat("yyyyMMdd", Locale.US).format(Date(time))
 
     companion object {
-        private const val PREFS = "xxjz_widget"
         private const val KEY_LAST_DAY = "last_day"
     }
 }

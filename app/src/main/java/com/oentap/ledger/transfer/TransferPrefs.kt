@@ -1,6 +1,7 @@
 package com.oentap.ledger.transfer
 
 import android.content.Context
+import com.oentap.ledger.app.PreferenceFiles
 import android.content.SharedPreferences
 
 /**
@@ -128,7 +129,6 @@ class TransferPrefs private constructor(private val sp: SharedPreferences) {
         const val EXPORT_FORMAT_XLS = 0
         const val EXPORT_FORMAT_CSV = 1
 
-        private const val PREFS = "xxjz_transfer"
 
         private const val KEY_EXPORT_FORMAT = "export_format"
         private const val KEY_EXPORT_CONFIG = "export_config"
@@ -157,7 +157,7 @@ class TransferPrefs private constructor(private val sp: SharedPreferences) {
         fun get(context: Context): TransferPrefs {
             return instance ?: synchronized(this) {
                 instance ?: TransferPrefs(
-                    context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    PreferenceFiles.open(context, PreferenceFiles.TRANSFER)
                 ).also { instance = it }
             }
         }

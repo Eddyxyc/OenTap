@@ -15,7 +15,7 @@ import com.oentap.ledger.extra.RemarkSettingActivity
 import com.oentap.ledger.ui.chooseOne
 
 /**
- * 偏好设置（原版 com.cxincx.xxjz.setting.DetailCreateSettingActivity，布局 setting_create_activity.xml）。
+ * 偏好设置。
  *
  * 原版 initView 的条目与弹窗：
  * - 初始选中类型（支出/收入/转账/借贷）、常用类别数量（8/12/16）、按键大小（默认/大）；

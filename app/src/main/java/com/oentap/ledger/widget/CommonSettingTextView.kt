@@ -21,6 +21,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.oentap.ledger.R
+import com.oentap.ledger.core.ThemeAccent
 import com.oentap.ledger.ui.LedgerTheme
 import com.oentap.ledger.ui.MenuGlyph
 import com.oentap.ledger.ui.showLedgerMessage
@@ -53,7 +54,7 @@ class CommonSettingTextView @JvmOverloads constructor(
         hint = a.getString(R.styleable.CommonSettingTextView_value_hint).orEmpty()
         summary = a.getString(R.styleable.CommonSettingTextView_sub_title_text)
         icon = a.getResourceId(R.styleable.CommonSettingTextView_icon_src, 0)
-        tint = Color(a.getColor(R.styleable.CommonSettingTextView_icon_tint, context.getColor(R.color.settings_blue)))
+        tint = Color(a.getColor(R.styleable.CommonSettingTextView_icon_tint, ThemeAccent.primary(context)))
         tip = a.getString(R.styleable.CommonSettingTextView_ct_tip_text)
         tipTitle = a.getString(R.styleable.CommonSettingTextView_ct_tip_title)
         amount = a.getBoolean(R.styleable.CommonSettingTextView_value_is_amount, false)

@@ -7,6 +7,7 @@ import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import com.oentap.ledger.R
+import com.oentap.ledger.app.LegacyNames
 import com.oentap.ledger.detail.search.SearchActivity
 import com.oentap.ledger.main.entry.DetailCreateActivity
 
@@ -19,13 +20,10 @@ import com.oentap.ledger.main.entry.DetailCreateActivity
  * - `template` 模板   → DetailCreateActivity + INIT_TEMPLATE=true（ACTION_VIEW）
  * - `search`   搜索   → detail/search/SearchActivity（ACTION_VIEW）
  * 非华为设备（原版 `f1.b.p()` 为 false）intent 追加 FLAG_ACTIVITY_NEW_TASK。
- *
- * 另：设置页「添加桌面快捷方式」固定快捷方式（原版 `setting/c1.java` + `detail/widget/c.java`）：
- * id `xxjz_detail_create`、图标 `ic_detail_create_shortcut`、记一笔 ACTION_VIEW。
  */
 object AppShortcuts {
 
-    const val PINNED_ID = "xxjz_detail_create"
+    const val PINNED_ID = "oentap_detail_create"
     const val EXTRA_INIT_TEMPLATE = "INIT_TEMPLATE"
 
     /** 原版 `f1.b.p()`：华为设备不加 NEW_TASK。 */
@@ -78,17 +76,16 @@ object AppShortcuts {
         }
     }
 
-    /**
-     * 原版升级路径（StartupActivity 版本迁移 case23 → `setting/recycle/j.java:710-722`）：
-     * 已固定 `xxjz_detail_create` 快捷方式时用最新 intent/图标刷新一次。
-     */
+    /** 系统按固定 ID 更新桌面入口。升级前添加的图标也沿用各自的 ID。 */
     fun refreshPinned(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return
         try {
-            if (!ShortcutManagerCompat.isRequestPinShortcutSupported(context)) return
-            val pinned = ShortcutManagerCompat.getShortcuts(context, 4)
-            if (pinned.any { it.id == PINNED_ID }) {
-                ShortcutManagerCompat.updateShortcuts(context, listOf(pinnedDetailCreate(context)))
+            val previousId = LegacyNames.previous(PINNED_ID)
+            val pinned = ShortcutManagerCompat.getShortcuts(context, ShortcutManagerCompat.FLAG_MATCH_PINNED)
+            val updates = pinned.filter { it.id == PINNED_ID || it.id == previousId }
+                .map { pinnedDetailCreate(context, it.id) }
+            if (updates.isNotEmpty()) {
+                ShortcutManagerCompat.updateShortcuts(context, updates)
             }
         } catch (e: Exception) {
             e.printStackTrace()
@@ -97,7 +94,10 @@ object AppShortcuts {
 
     /** 原版 `detail/widget/c.java`：设置页固定「记一笔」桌面快捷方式。 */
     fun pinnedDetailCreate(context: Context): ShortcutInfoCompat =
-        ShortcutInfoCompat.Builder(context, PINNED_ID)
+        pinnedDetailCreate(context, PINNED_ID)
+
+    private fun pinnedDetailCreate(context: Context, id: String): ShortcutInfoCompat =
+        ShortcutInfoCompat.Builder(context, id)
             .setShortLabel(context.getString(R.string.shortcut_create))
             .setIcon(IconCompat.createWithResource(context, R.mipmap.ic_detail_create_shortcut))
             .setIntent(detailCreateIntent(context))

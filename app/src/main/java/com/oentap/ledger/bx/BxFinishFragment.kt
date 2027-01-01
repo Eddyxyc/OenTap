@@ -15,7 +15,7 @@ import com.oentap.ledger.extra.DetailFilter
 import kotlinx.coroutines.launch
 
 /**
- * 已报销列表（原版 com.cxincx.xxjz.setting.bx.BxFinishFragment）。
+ * 已报销列表。
  *
  * - 点击明细进入「记一笔」编辑（原版 setting/bx/f.java:39-59 → DetailCreateStarter.startToEdit）
  * - 长按明细打开批量操作与明细菜单

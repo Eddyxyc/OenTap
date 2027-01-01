@@ -18,7 +18,7 @@ import com.oentap.ledger.detail.DetailRowRenderer
 import com.oentap.ledger.widget.CommonSettingSwitch
 
 /**
- * 明细列表样式（原版 com.cxincx.xxjz.setting.DetailStyleSettingActivity，布局 setting_detail_style_activity.xml）。
+ * 明细列表样式。
  *
  * 原版 initView 的核心是「顶部一条示例明细 + 10 个开关」：
  * 每个开关一改就写入配置并立即刷新示例行（updateView），示例行用真实明细行渲染器绘制；

@@ -7,7 +7,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.text.TextUtils
-import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.webkit.URLUtil
@@ -22,8 +21,6 @@ import com.oentap.ledger.databinding.CommonWebviewActivityBinding
  * 入参：标题（"init"）+ 地址（"init2"，支持 file:///android_asset/... 本地页面）。
  * 菜单 activity_menu_webview：「关闭」「用系统浏览器打开」。
  * 返回键：网页可后退时优先后退（原版 onBackPressedCompat）。
- *
- * 子类（如 [HelpActivity]）可以通过 [menuRes] / [inflateExtraMenu] / [onExtraMenuItem] 追加菜单。
  */
 open class CommonWebViewActivity : XxActivity(), CommonWebView.WebViewListener {
 
@@ -50,8 +47,7 @@ open class CommonWebViewActivity : XxActivity(), CommonWebView.WebViewListener {
             toolbar.title = displayTitle(titleText)
         }
 
-        toolbar.inflateMenu(menuRes())
-        inflateExtraMenu(toolbar.menu)
+        toolbar.inflateMenu(R.menu.activity_menu_webview)
         menuClose = toolbar.menu.findItem(R.id.action_close)
         menuBrowser = toolbar.menu.findItem(R.id.action_browser)
         menuBrowser?.isVisible = URLUtil.isNetworkUrl(url)
@@ -62,15 +58,6 @@ open class CommonWebViewActivity : XxActivity(), CommonWebView.WebViewListener {
         showLoadingDialog(R.string.doing)
         loadWeb(url)
     }
-
-    /** 菜单资源，子类可覆盖。 */
-    protected open fun menuRes(): Int = R.menu.activity_menu_webview
-
-    /** 追加菜单项（默认无）。 */
-    protected open fun inflateExtraMenu(menu: Menu) = Unit
-
-    /** 子类处理自己的菜单项；返回 true 表示已消费。 */
-    protected open fun onExtraMenuItem(item: MenuItem): Boolean = false
 
     /** 标题清洗（原版 HelpActivity 去掉「 · 一点记」后缀）。 */
     protected open fun displayTitle(raw: String): String = raw
@@ -87,7 +74,7 @@ open class CommonWebViewActivity : XxActivity(), CommonWebView.WebViewListener {
             openInBrowser(browserUrl(currentUrl()))
             true
         }
-        else -> onExtraMenuItem(item)
+        else -> false
     }
 
     protected fun loadWeb(target: String) {

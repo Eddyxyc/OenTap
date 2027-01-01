@@ -11,7 +11,7 @@ import com.oentap.ledger.R
 import com.oentap.ledger.core.widget.WidgetConfig
 
 /**
- * 金额专用 TextView（原版 com.cxincx.xxjz.widget.AmountTextView）。
+ * 金额专用 TextView。
  *
  * 1. 统一使用应用内金额字体（`font` / 细体 `font_light`，由 app:lightFont 控制）；
  * 2. 把 "1,234.56" 这类金额转成读屏友好的描述（负号读"负"、点读"点"）。

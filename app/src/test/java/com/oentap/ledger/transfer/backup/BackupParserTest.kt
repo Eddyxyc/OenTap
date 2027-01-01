@@ -2,6 +2,7 @@ package com.oentap.ledger.transfer.backup
 
 import com.google.gson.GsonBuilder
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -51,9 +52,16 @@ class BackupParserTest {
         assertThrows(IllegalStateException::class.java) { BackupParser.parse(foreign, gson) }
     }
 
-    @Test fun acceptsPreviousFormatAndRejectsZipWithoutDataJson() {
-        val legacy = "{\"format\":\"xxjz-beta-backup\",\"version\":2,\"books\":[]}".toByteArray()
-        assertEquals(2, BackupParser.parse(legacy, gson).version)
+    @Test fun recognizesOenTapBackupsAndListsLchOnlyForImport() {
+        assertEquals(".oentapbak", LocalBackupStore.EXT)
+        assertTrue(LocalBackupStore.isBackupFile("OenTap_1.OENTAPBAK"))
+        assertTrue(LocalBackupStore.isBackupFile("data.json"))
+        assertFalse(LocalBackupStore.isBackupFile("data.oentapbak.tmp"))
+        assertFalse(LocalBackupStore.isBackupFile("data.lch"))
+        assertTrue(LocalBackupStore.isListedFile("data.lch"))
+    }
+
+    @Test fun rejectsZipWithoutDataJson() {
         val zip = ByteArrayOutputStream().apply {
             ZipOutputStream(this).use { out ->
                 out.putNextEntry(ZipEntry("photo/a.jpg"))

@@ -1,6 +1,7 @@
 package com.oentap.ledger.transfer.import
 
 import com.oentap.ledger.R
+import com.oentap.ledger.app.LegacyNames
 import com.oentap.ledger.data.entity.AccountEntity
 import com.oentap.ledger.data.entity.DetailEntity
 
@@ -8,13 +9,23 @@ import com.oentap.ledger.data.entity.DetailEntity
 enum class ImportSource(val titleRes: Int, val buttonRes: Int, val tipRes: Int) {
     WECHAT(R.string.import_wx, R.string.import_button_wx, R.string.import_bill_tip_wx),
     ALIPAY(R.string.import_alipay, R.string.import_button_alipay, R.string.import_bill_tip_alipay),
-    XXJZ(R.string.import_xxjz, R.string.import_button_xxjz, R.string.import_bill_tip_xxjz),
+    XIAOXING_XLS(R.string.import_xiaoxing_xls, R.string.import_button_xiaoxing_xls,
+        R.string.import_bill_tip_xiaoxing_xls),
     OTHER(R.string.import_other, R.string.import_button_other, R.string.import_bill_tip_other),
     CUSTOM(R.string.import_custom2, R.string.import_button_custom, R.string.import_bill_tip_custom),
     LCH(R.string.import_lch, R.string.import_button_lch, R.string.import_bill_tip_lch);
 
     companion object {
         fun of(index: Int): ImportSource = entries.getOrElse(index) { WECHAT }
+
+        /** 旧批次和备份按枚举名保存来源，未知来源也要原样保留。 */
+        fun normalizeName(value: String): String =
+            if (value == LegacyNames.XLS_SOURCE) XIAOXING_XLS.name else value
+
+        fun fromName(value: String?): ImportSource? {
+            val name = value?.let { normalizeName(it) } ?: return null
+            return entries.firstOrNull { it.name == name }
+        }
     }
 }
 
@@ -171,7 +182,7 @@ data class ImportResult(
     val failedLines: List<String> = emptyList()
 )
 
-/** 导入批次（原版 ImportBillEntity；这里存 SharedPreferences JSON）。 */
+/** 导入批次，兼容早期保存在 SharedPreferences 的 JSON。 */
 data class ImportBatch(
     val id: String,
     val title: String,

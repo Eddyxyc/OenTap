@@ -9,7 +9,7 @@ import com.oentap.ledger.databinding.LockConfigActivityBinding
 import com.oentap.ledger.extra.HelpActivity
 
 /**
- * 应用锁（原版 com.cxincx.xxjz.setting.SettingLockActivity，布局 lock_config_activity.xml）。
+ * 应用锁。
  *
  * 与原版一致的三行：指纹解锁、手势解锁、未解锁时允许快捷记账。
  * 右上角 info 菜单（原版 common_action_menu_info_circle）打开应用锁帮助页

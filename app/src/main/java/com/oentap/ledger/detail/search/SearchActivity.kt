@@ -14,7 +14,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -128,7 +127,7 @@ open class SearchActivity : GlassViewActivity() {
             GlassIconButton(onClick = ::openFilter) {
                 Icon(painterResource(if (active) R.drawable.ot_filter_active else R.drawable.ot_filter),
                     getString(R.string.search_filter), Modifier.size(24.dp),
-                    tint = if (active) colorResource(R.color.md_theme_primary) else MiuixTheme.colorScheme.onSurface)
+                    tint = if (active) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface)
             }
         }
         binding.queryBar.ledgerContent {

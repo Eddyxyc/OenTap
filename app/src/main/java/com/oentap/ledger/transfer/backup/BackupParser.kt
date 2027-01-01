@@ -20,7 +20,7 @@ internal object BackupParser {
         if (parsed == null || !parsed.isJsonObject) throw IllegalStateException("不是有效的备份文件")
         val root = parsed.asJsonObject
         val format = root.get("format")?.takeIf { it.isJsonPrimitive }?.asString
-        if (format != BackupSnapshot.FORMAT && format != BackupSnapshot.PREVIOUS_FORMAT) {
+        if (format != BackupSnapshot.FORMAT) {
             throw IllegalStateException("不是一点记的备份文件")
         }
         val versionElement = root.get("version")
@@ -39,7 +39,7 @@ internal object BackupParser {
         } catch (e: Exception) {
             null
         } ?: throw IllegalStateException("不是有效的备份文件")
-        return snapshot.copy(version = version)
+        return snapshot.copy(version = version, preferences = BackupPrefs.normalize(snapshot.preferences))
     }
 
     fun isZip(bytes: ByteArray): Boolean =

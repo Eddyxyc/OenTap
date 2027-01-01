@@ -14,7 +14,7 @@ import com.oentap.ledger.core.widget.WidgetConfig
 import com.oentap.ledger.core.widget.WidgetUtils
 
 /**
- * 预算进度条（原版 com.cxincx.xxjz.widget.BudgetProgressBar）。
+ * 预算进度条。
  *
  * 结构：一条 4dp 高的横向 ProgressBar（整体透明度 0.7），叠一个 1.6dp 宽的竖向游标，
  * 用来标出"第二进度"（例如已过天数 / 预算周期）对应的位置。

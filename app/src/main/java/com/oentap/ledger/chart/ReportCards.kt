@@ -31,6 +31,7 @@ import com.oentap.ledger.R
 import com.oentap.ledger.core.util.AmountUtils
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.Locale
 import kotlin.math.abs
 
@@ -71,13 +72,14 @@ internal fun DetailTrend(labels: List<String>, series: List<TrendSeries>, hidden
 @Composable
 private fun ReportCard(content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
-        .background(colorResource(R.color.md_theme_surfaceContainerLow)).padding(vertical = 10.dp), content = content)
+        .background(MiuixTheme.colorScheme.surfaceContainer).padding(vertical = 10.dp), content = content)
 }
 
 @Composable
 private fun DimensionTabs(options: List<ChartDimension>, selected: ChartDimension, onSelect: (ChartDimension) -> Unit) {
+    val colors = MiuixTheme.colorScheme
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(CircleShape)
-        .background(colorResource(R.color.md_theme_surfaceContainer)).padding(3.dp).selectableGroup()) {
+        .background(colors.surface).padding(3.dp).selectableGroup()) {
         options.forEach { item ->
             val label = when (item) {
                 ChartDimension.ITEM_TYPE -> R.string.detail_select_item_type
@@ -88,12 +90,12 @@ private fun DimensionTabs(options: List<ChartDimension>, selected: ChartDimensio
                 ChartDimension.ACCOUNT -> R.string.menu_account
             }
             val active = item == selected
-            val background = if (active) colorResource(R.color.md_theme_surfaceContainerLow) else Color.Transparent
+            val background = if (active) colors.surfaceContainer else Color.Transparent
             Box(Modifier.weight(1f).heightIn(min = 32.dp).clip(CircleShape).background(background)
                 .selectable(active, role = Role.Tab) { onSelect(item) }, Alignment.Center) {
                 Text(stringResource(label), fontSize = 14.sp, maxLines = 1,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                    color = colorResource(if (active) R.color.md_theme_primary else R.color.md_theme_onSurfaceVariant))
+                    color = if (active) colors.primary else colors.onSurfaceVariantSummary)
             }
         }
     }
@@ -101,7 +103,7 @@ private fun DimensionTabs(options: List<ChartDimension>, selected: ChartDimensio
 
 @Composable
 internal fun ReportRing(slices: List<PieSlice>, palette: IntArray, modifier: Modifier) {
-    val track = colorResource(R.color.md_theme_surfaceContainerHigh)
+    val track = MiuixTheme.colorScheme.onSurface.copy(alpha = .08f)
     val total = slices.sumOf { it.amount }
     Canvas(modifier) {
         val thickness = size.minDimension * .116f
@@ -131,6 +133,7 @@ internal fun FlowReport(
 ) {
     val total = slices.sumOf { it.amount }
     val tint = Color(palette.first())
+    val colors = MiuixTheme.colorScheme
     val title = stringResource(if (expense) R.string.speeding else R.string.income)
     ReportCard {
         DimensionTabs(dimensions, selected, onSelect)
@@ -140,9 +143,9 @@ internal fun FlowReport(
             Box(Modifier.fillMaxWidth(.36f).wrapContentWidth().widthIn(max = 124.dp).aspectRatio(1f), Alignment.Center) {
                 ReportRing(slices, palette, Modifier.fillMaxSize())
                 Column(Modifier.fillMaxWidth(.66f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("总$title", fontSize = 12.sp, color = colorResource(R.color.md_theme_onSurfaceVariant))
+                    Text("总$title", fontSize = 12.sp, color = colors.onSurfaceVariantSummary)
                     BasicText(reportMoney(total, hidden), maxLines = 1,
-                        style = TextStyle(color = colorResource(R.color.md_theme_onSurface), fontWeight = FontWeight.SemiBold),
+                        style = TextStyle(color = colors.onSurface, fontWeight = FontWeight.SemiBold),
                         autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 19.sp))
                 }
             }
@@ -153,8 +156,8 @@ internal fun FlowReport(
                         daily == null -> "共 $count 笔"
                         else -> "共 $count 笔  ·  日均 " + reportMoney(daily, hidden)
                     }
-                    Text(summary, Modifier.weight(1f), fontSize = 12.sp, color = colorResource(R.color.md_theme_onSurfaceVariant))
-                    Icon(painterResource(R.drawable.ot_arrow), null, Modifier.size(15.dp), tint = colorResource(R.color.md_theme_onSurfaceVariant))
+                    Text(summary, Modifier.weight(1f), fontSize = 12.sp, color = colors.onSurfaceVariantSummary)
+                    Icon(painterResource(R.drawable.ot_arrow), null, Modifier.size(15.dp), tint = colors.onSurfaceVariantSummary)
                 }
                 slices.forEachIndexed { index, slice ->
                     val fraction = slice.amount / total
@@ -163,9 +166,9 @@ internal fun FlowReport(
                         horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Spacer(Modifier.size(8.dp).background(Color(palette[index]), CircleShape))
                         Text(slice.name, Modifier.weight(1f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(percent, fontSize = 11.sp, color = colorResource(R.color.md_theme_onSurfaceVariant))
+                        Text(percent, fontSize = 11.sp, color = colors.onSurfaceVariantSummary)
                         BasicText(reportMoney(slice.amount, hidden), Modifier.widthIn(max = 72.dp), maxLines = 1,
-                            style = TextStyle(color = colorResource(R.color.md_theme_onSurface), fontWeight = FontWeight.Medium),
+                            style = TextStyle(color = colors.onSurface, fontWeight = FontWeight.Medium),
                             autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 14.sp))
                     }
                 }
@@ -208,7 +211,7 @@ internal fun BalanceReport(
                     }
                     Box(Modifier.width(86.dp), Alignment.CenterEnd) {
                         BasicText(reportMoney(amount, hidden), maxLines = 1,
-                            style = TextStyle(color = colorResource(R.color.md_theme_onSurface), fontWeight = FontWeight.Medium),
+                            style = TextStyle(color = MiuixTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium),
                             autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 14.sp))
                     }
                 }
@@ -221,11 +224,12 @@ internal fun BalanceReport(
 
 @Composable
 private fun SectionTitle(title: String, note: String) {
+    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.weight(1f))
-        Text(note, fontSize = 12.sp, color = colorResource(R.color.md_theme_onSurfaceVariant))
-        Icon(painterResource(R.drawable.ot_arrow), null, Modifier.size(16.dp), tint = colorResource(R.color.md_theme_onSurfaceVariant))
+        Text(note, fontSize = 12.sp, color = muted)
+        Icon(painterResource(R.drawable.ot_arrow), null, Modifier.size(16.dp), tint = muted)
     }
 }
 
@@ -235,7 +239,7 @@ private fun TrendSection(title: String, trend: List<TrendPoint>, series: TrendSe
     val total = series.values.sum()
     val average = if (averageMonths != null && total > 0) total / averageMonths else null
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp)) {
-        Spacer(Modifier.fillMaxWidth().height(1.dp).background(colorResource(R.color.md_theme_surfaceContainer)))
+        Spacer(Modifier.fillMaxWidth().height(1.dp).background(MiuixTheme.colorScheme.onSurface.copy(alpha = .07f)))
         Spacer(Modifier.height(5.dp))
         SectionTitle(title, if (average == null) "" else stringResource(R.string.chart_avg, reportMoney(average, hidden)))
         TrendPlot(trend.map { "${it.month + 1}月" }, listOf(series), hidden, average, Modifier.fillMaxWidth().height(118.dp))

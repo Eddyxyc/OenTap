@@ -2,13 +2,13 @@
     <item android:state_activated="true">
         <shape>
             <corners android:radius="13dp" />
-            <solid android:color="@color/md_theme_primary" />
+            <solid android:color="?attr/colorPrimary" />
         </shape>
     </item>
     <item>
         <shape>
             <corners android:radius="13dp" />
-            <solid android:color="@color/md_theme_surfaceContainer" />
+            <solid android:color="?attr/colorSurfaceContainer" />
         </shape>
     </item>
 </selector>

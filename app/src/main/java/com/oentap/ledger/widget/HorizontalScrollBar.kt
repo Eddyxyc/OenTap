@@ -12,7 +12,7 @@ import com.oentap.ledger.R
 import com.oentap.ledger.core.widget.WidgetUtils
 
 /**
- * 横向滚动指示条（原版 com.cxincx.xxjz.widget.HorizontalScrollBar）。
+ * 横向滚动指示条。
  *
  * 一条自绘的"总长 + 当前可视比例"小横条，绑到横向 RecyclerView 后随滚动刷新。
  * 宽度固定 80dp（`setScrollBarTotalLength` 可改），高度 = 上下 padding + 条高。

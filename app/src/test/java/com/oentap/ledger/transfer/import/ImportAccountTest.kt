@@ -1,5 +1,6 @@
 package com.oentap.ledger.transfer.import
 
+import com.oentap.ledger.app.LegacyNames
 import com.oentap.ledger.data.entity.AccountEntity
 import com.oentap.ledger.data.entity.DetailEntity
 import com.oentap.ledger.extra.ExtraAccountIcons
@@ -8,6 +9,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ImportAccountTest {
+    @Test fun xlsSourceKeepsItsSelectionAndNormalizesOldBatches() {
+        val source = ImportSource.XIAOXING_XLS
+        assertEquals(source, ImportSource.of(2))
+        assertEquals(source, ImportSource.fromName(LegacyNames.XLS_SOURCE))
+        assertEquals(source, ImportSource.fromName(source.name))
+        assertEquals("FUTURE_SOURCE", ImportSource.normalizeName("FUTURE_SOURCE"))
+
+        val json = """[{
+            "id":"b1", "title":"工资", "sourceName":"${LegacyNames.XLS_SOURCE}",
+            "time":123, "count":2, "bookId":7, "detailIds":[11,13]
+        }]"""
+        val batch = requireNotNull(ImportBatchStore.decodeLegacy(json)).single()
+        assertEquals(source.name, batch.sourceName)
+        assertEquals("工资", batch.title)
+        assertEquals(7L, batch.bookId)
+        assertEquals("11,13", batch.detailIds)
+        assertNull(ImportBatchStore.decodeLegacy(json.dropLast(1)))
+        assertNull(ImportBatchStore.decodeLegacy("[{}]"))
+    }
+
     @Test fun incomeExpensePreviewDoesNotAskForAccountsOnlyUsedByExcludedTransfers() {
         val expense = ParsedRow(1L, DetailEntity.TYPE_SPEEDING, 12.0, accountName = "现金")
         val income = ParsedRow(2L, DetailEntity.TYPE_INCOME, 35.0, accountName = "余额")
@@ -88,7 +109,7 @@ class ImportAccountTest {
             listOf("2025-05-01", "借入", "30", "钱包", "银行卡"),
             listOf("2025-05-02", "还款", "20", "钱包", "银行卡")
         ))
-        val result = BillParser.parse(ImportSource.XXJZ, "books.XLS", listOf(transfer, loans))
+        val result = BillParser.parse(ImportSource.XIAOXING_XLS, "books.XLS", listOf(transfer, loans))
         val wallet = BillAccount("钱包", false)
         val bank = BillAccount("银行卡", false)
         val borrower = BillAccount("钱包", true)

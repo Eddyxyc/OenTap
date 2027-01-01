@@ -9,14 +9,14 @@
         <com.oentap.ledger.widget.CommonSettingTextView android:id="@id/layout_fab_position"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 app:title_text="@string/setting_fab_position"
-                app:icon_src="@drawable/ot_add" app:icon_tint="@color/settings_blue" />
+                app:icon_src="@drawable/ot_add" app:icon_tint="?attr/colorPrimary" />
     </LinearLayout>
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="记账" style="@style/OenTapSettingsTitle" />
     <LinearLayout style="@style/OenTapSettingsGroup">
         <com.oentap.ledger.widget.CommonSettingTextView android:id="@id/tv_detail_create"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 app:sub_title_text="记账选项、数字键盘、地理位置" app:title_text="@string/setting_create_title2"
-                app:icon_src="@drawable/ot_tune" app:icon_tint="@color/settings_blue" />
+                app:icon_src="@drawable/ot_tune" app:icon_tint="?attr/colorPrimary" />
         <com.oentap.ledger.widget.CommonSettingTextView android:id="@id/layout_bx"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 app:title_text="@string/setting_bx"

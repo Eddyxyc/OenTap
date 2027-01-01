@@ -168,10 +168,6 @@
     <string name="account_hide_amount">****</string>
     <string name="account_hide_empty_tip">当前没有隐藏的账户</string>
     <string name="account_icon">账户图标</string>
-    <string name="account_icon_feedback">没有找到想要的图标？点击反馈</string>
-    <string name="account_icon_feedback_hint">请输入希望添加的银行或应用名称</string>
-    <string name="account_icon_feedback_success">感谢反馈，我们会持续完善账户图标库~</string>
-    <string name="account_icon_feedback_title">图标反馈</string>
     <string name="account_item_credit_billing">%s出账</string>
     <string name="account_item_credit_replay">本期已还清</string>
     <string name="account_item_credit_replay2" formatted="false">%s待还 %s</string>
@@ -1416,7 +1412,7 @@ Documents/一点记/数据备份
     <string name="import_bill_tip_custom">点击获取后分享至电脑，请根据模板文件内的要求将数据填入模板（不要新建文件），再传回手机进行导入。</string>
     <string name="import_bill_tip_other">导入其他记账产品账单，如遇问题请点击标题栏问号按钮查看帮助文档。</string>
     <string name="import_bill_tip_wx">账单获取：微信 - 我 - 服务 - 钱包 - 账单 - 右上角“…” - 下载账单 - 用于个人对账。接收方式选择微信，下载后直接长按文件 - 发送 - 导入到一点记。</string>
-    <string name="import_bill_tip_xxjz">按账户名识别类型和图标，确认导入时按原名创建缺少的账户。</string>
+    <string name="import_bill_tip_xiaoxing_xls">按账户名识别类型和图标，确认导入时按原名创建缺少的账户。</string>
     <string name="import_lch">小星记账.lch</string>
     <string name="import_button_lch">选择 .lch 文件</string>
     <string name="import_bill_tip_lch">选择 .lch 备份后，先预览账本和明细，再确认导入。</string>
@@ -1425,7 +1421,7 @@ Documents/一点记/数据备份
     <string name="import_button_custom">导入模板文件</string>
     <string name="import_button_other">点击选择具体产品</string>
     <string name="import_button_wx">导入微信支付账单</string>
-    <string name="import_button_xxjz">选择 .xls 表格</string>
+    <string name="import_button_xiaoxing_xls">选择 .xls 表格</string>
     <string name="import_custom">模板文件</string>
     <string name="import_custom2">通用模板导入（推荐）</string>
     <string name="import_detail">导入</string>
@@ -1452,7 +1448,6 @@ Documents/一点记/数据备份
     <string name="import_new">导入新账单</string>
     <string name="import_only_type">只导入支出和收入类型</string>
     <string name="import_other">其他记账产品</string>
-    <string name="import_other_feedback">导入适配</string>
     <string name="import_tip_account">首次导入需关联账户</string>
     <string name="import_tip_account_doing">正在关联账户</string>
     <string name="import_tip_account_null">请先配置好对应的账户信息</string>
@@ -1467,10 +1462,10 @@ Documents/一点记/数据备份
     <string name="backup_local_reset">恢复默认目录</string>
     <string name="import_uri_tip">请选择「%s」的账单类型：</string>
     <string name="import_wx">微信支付账单</string>
-    <string name="import_xxjz">小星记账.xls</string>
-    <string name="import_xxjz_tip">多账本提示</string>
-    <string name="import_xxjz_tip_btn">全部导入</string>
-    <string name="import_xxjz_tip_content">"您的账单文件中包含了多个账本的明细数据，请问是否都要导入至【%s】中？
+    <string name="import_xiaoxing_xls">小星记账.xls</string>
+    <string name="import_xiaoxing_xls_tip">多账本提示</string>
+    <string name="import_xiaoxing_xls_tip_btn">全部导入</string>
+    <string name="import_xiaoxing_xls_tip_content">"您的账单文件中包含了多个账本的明细数据，请问是否都要导入至【%s】中？
 
 如果不是，您可以在导出账单时选择指定的账本，或者通过编辑账单文件将其他账本的数据暂时移除。"</string>
     <string name="income">收入</string>
@@ -1524,7 +1519,6 @@ Documents/一点记/数据备份
 
 软件即将自动关闭"</string>
     <string name="main_praise_cancel">暂时不了，谢谢</string>
-    <string name="main_praise_feedback">不满意，我要反馈</string>
     <string name="main_praise_like">⭐ 去给个五星好评</string>
     <string name="main_praise_msg">评个分吧</string>
     <string name="main_praise_msg_sub">感谢您选择用「一点记」记录每一笔生活点滴。如果您有几分钟时间，希望您能在应用商店为我们评分。您的每一个“五星好评”，都是我们持续优化的最大动力！</string>
@@ -1562,7 +1556,7 @@ Documents/一点记/数据备份
     <string name="menu_backup">数据备份与恢复</string>
     <string name="menu_chart">报表</string>
     <string name="menu_export">账单导入与导出</string>
-    <string name="menu_feedback">使用帮助</string>
+    <string name="menu_help">使用帮助</string>
     <string name="menu_home">首页</string>
     <string name="menu_praise">好评鼓励</string>
     <string name="menu_recycle">回收站</string>
@@ -1798,16 +1792,6 @@ Documents/一点记/数据备份
     <string name="searchview_clear_text_content_description">Clear text</string>
     <string name="searchview_navigation_content_description">Back</string>
     <string name="setting_about">关于</string>
-    <string name="setting_about_log">"%s
-
-【已开启日志输出】
-
-保存路径：存储根目录/logger/ 
-
-复现问题后，请打开手机的文件管理，将logger文件夹内所有日志文件发送到邮箱：xxjz@cxincx.com
-
-操作完毕后可关闭日志输出，感谢您的配合！"</string>
-    <string name="setting_about_log_close">关闭日志输出</string>
     <string name="setting_action">点击组件</string>
     <string name="setting_action_add">打开记账页</string>
     <string name="setting_action_app">打开应用</string>
@@ -1935,8 +1919,6 @@ Documents/一点记/数据备份
     <string name="setting_contact_email">邮箱</string>
     <string name="setting_contact_web">官网</string>
     <string name="setting_contact_weibo">微博</string>
-    <string name="setting_contact_wx">公众号</string>
-    <string name="setting_coolapk">酷安</string>
     <string name="setting_create">记账</string>
     <string name="setting_create_image_quality">账单图片质量</string>
     <string name="setting_create_restart">再记重置项</string>
@@ -2007,18 +1989,6 @@ Documents/一点记/数据备份
     <string name="setting_feature_title2">显示设置</string>
     <string name="setting_feature_type_count">常用类别数量</string>
     <string name="setting_feature_type_count_sub">在记账界面可长按移除不再常用的类别</string>
-    <string name="setting_feedback">反馈</string>
-    <string name="setting_feedback_coolapk">酷安社区</string>
-    <string name="setting_feedback_coolapk_no_install_btn">去官网下载</string>
-    <string name="setting_feedback_coolapk_no_install_msg">"请先安装「酷安」后，再通过此入口进入一点记的产品社区。
-
-温馨提示：一点记每次版本更新会优先在酷安进行公测。建议您使用浏览器下载官网版本的酷安，不要通过手机应用商店安装（应用商店版本的酷安仅包含社区功能，无法下载应用）"</string>
-    <string name="setting_feedback_coolapk_no_install_title">尚未安装酷安</string>
-    <string name="setting_feedback_coolapk_sub">提交建议、反馈BUG、用户交流</string>
-    <string name="setting_feedback_title">请选择反馈渠道</string>
-    <string name="setting_feedback_wx">微信公众号</string>
-    <string name="setting_feedback_wx_info">请主动搜索「一点记」公众号</string>
-    <string name="setting_feedback_wx_sub">通过一点记公众号私信反馈</string>
     <string name="setting_finger">指纹解锁</string>
     <string name="setting_finger_success">请问是否继续设置手势密码？如果指纹识别失败可以通过手势解锁哦~</string>
     <string name="setting_font_scale">字体大小</string>
@@ -2027,7 +1997,7 @@ Documents/一点记/数据备份
     <string name="setting_import_bill_permission_tip">由于要从外部存储读取账单文件，请您授予应用文件读写权限。</string>
     <string name="setting_import_book_error">导入失败，请选择导入的账本</string>
     <string name="setting_import_data_error">解析失败，账单内容与%s不匹配</string>
-    <string name="setting_import_data_error_xxjz">"解析失败，账单数据不完整。
+    <string name="setting_import_data_error_xiaoxing_xls">"解析失败，账单数据不完整。
 请确认【账单导出 - 配置导出的字段】是否为【全部】"</string>
     <string name="setting_import_file_error">请选择 .lch 备份，或 CSV、XLS、XLSX 账单文件</string>
     <string name="setting_import_file_error_csv" formatted="false">%s应为%s文件，请检查是否选择错误</string>
@@ -2100,7 +2070,6 @@ Documents/一点记/数据备份
     <string name="setting_share_app_msg">快来试试我发现的宝藏软件！功能完善，界面美观，支付后能自动记账！超级好用哇！</string>
     <string name="setting_share_app_title">🌟 一点记，推荐！🌟</string>
     <string name="setting_share_wx_no_install">您未安装微信</string>
-    <string name="setting_share_wx_no_install2">未检测到有效的微信版本，请通过微信公众号联系客服</string>
     <string name="setting_shop">商家管理</string>
     <string name="setting_shop_manage_tip">选中分组后，再次点击分组名称可编辑分组。长按商家可拖动排序。</string>
     <string name="setting_shortcut">创建「记一笔」桌面快捷方式</string>
@@ -2148,18 +2117,11 @@ Documents/一点记/数据备份
     <string name="sms_add_msg">请粘贴短信内容</string>
     <string name="sms_add_title">添加短信</string>
     <string name="sms_confirm">记账</string>
-    <string name="sms_delete">是否删除这条短信记录？（删除短信记录不会影响已添加的明细）</string>
+    <string name="sms_delete">从一点记中删除这条短信记录？已记账的明细会保留。</string>
     <string name="sms_delete_all">清空</string>
-    <string name="sms_delete_all_msg">是否清空所有短信记录？（清空短信记录不会影响已添加的明细）</string>
-    <string name="sms_fail_btn">立即上传</string>
-    <string name="sms_fail_btn_complete">上传成功，感谢反馈</string>
-    <string name="sms_fail_btn_update">去应用商店</string>
-    <string name="sms_fail_upload_copied">失败短信已复制，请通过「帮助与反馈」发送给开发者</string>
-    <string name="sms_fail_upload_copy_failed">复制失败，请稍后重试</string>
-    <string name="sms_fail_msg">"当前版本暂不支持该银行短信，建议您更新至最新版本后再试。
-
-若当前已是最新版本，请选择是否上传短信进行适配？"</string>
-    <string name="sms_fail_title">识别失败</string>
+    <string name="sms_delete_all_msg">清空一点记中的全部短信记录？已记账的明细会保留。</string>
+    <string name="sms_fail_msg">你可以手动填写金额和收支类型。记账时间默认为 %1$s，可在记账时修改。</string>
+    <string name="sms_fail_title">未识别到账单</string>
     <string name="sms_filter">短信过滤</string>
     <string name="sms_filter_hint">请输入关键字</string>
     <string name="sms_filter_sub">无需识别的短信可配置关键字过滤</string>
@@ -2167,14 +2129,13 @@ Documents/一点记/数据备份
 
 每个关键字单独占用一行。"</string>
     <string name="sms_home_tip">%d 条短信待处理</string>
-    <string name="sms_list">已接收的短信</string>
-    <string name="sms_list_empty">暂无短信数据</string>
+    <string name="sms_list_empty">暂无交易短信</string>
     <string name="sms_list_title">短信列表</string>
     <string name="sms_notify_title">识别到一条新短信</string>
     <string name="sms_notify_channel">短信账单识别通知</string>
     <string name="sms_notify_title_amount">识别到账单短信 %s</string>
-    <string name="sms_permission_denied_never">短信接收权限被永久拒绝，请您手动授予权限</string>
-    <string name="sms_permission_request_failure">获取短信接收权限失败</string>
+    <string name="sms_permission_denied_never">请在系统设置中允许一点记接收短信。</string>
+    <string name="sms_permission_request_failure">未获得接收短信权限，仍可在短信列表中手动添加。</string>
     <string name="sms_permission_tip">"亲爱的用户，短信识别将在系统收到新短信时触发提醒，请您授予应用短信接收权限。
 
 短信识别操作仅在当前手机内部完成，数据不会上传网络，可放心使用~"</string>
@@ -2295,8 +2256,6 @@ Documents/一点记/数据备份
 
 未激活用户可免费添加%d条"</string>
     <string name="vip_common_remark_enter">备注输入框 - 右上角设置按钮 - 常用备注管理</string>
-    <string name="vip_contact">联系客服</string>
-    <string name="vip_contact2"><u>联系客服</u></string>
     <string name="vip_copy_secret">复制产品密钥</string>
     <string name="vip_cover">自定义封面</string>
     <string name="vip_cover_msg">"我的应用，我来装饰

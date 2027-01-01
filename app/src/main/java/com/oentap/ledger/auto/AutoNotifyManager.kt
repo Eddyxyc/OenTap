@@ -11,9 +11,11 @@ import android.os.Build
 import android.util.Log
 import android.view.View
 import android.widget.RemoteViews
+import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.oentap.ledger.R
+import com.oentap.ledger.app.LegacyNames
 import com.oentap.ledger.auto.data.AutoSettings
 import com.oentap.ledger.main.entry.DetailCreateActivity
 import kotlinx.coroutines.CoroutineScope
@@ -21,6 +23,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** 通知渠道由系统按 ID 保存用户设置。已有渠道被关闭时，不另建渠道。 */
+@RequiresApi(Build.VERSION_CODES.O)
+internal fun NotificationManager.existingAutoChannelId(id: String): String? {
+    val previous = getNotificationChannel(LegacyNames.previous(id))
+    if (previous?.importance == NotificationManager.IMPORTANCE_NONE) return previous.id
+    return getNotificationChannel(id)?.id ?: previous?.id
+}
 
 /**
  * 自动记账常驻通知（原版 b4.b + setting/AutoNotifySettingActivity）。
@@ -34,7 +44,7 @@ object AutoNotifyManager {
 
     private const val TAG = "XxAutoNotify"
     private const val NOTIFY_ID = -2
-    private const val CHANNEL_ID = "xxjz_auto_foreground"
+    private const val CHANNEL_ID = "oentap_auto_foreground"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -122,10 +132,10 @@ object AutoNotifyManager {
         paused: Boolean,
         dataText: String?
     ): Notification {
-        ensureChannel(context)
+        val channelId = ensureChannel(context)
         val title = context.getString(R.string.notify_channel_auto_create) +
             if (paused) "（已暂停）" else ""
-        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.oentap_mark)
             .setContentTitle(title)
             .setOngoing(true)
@@ -206,15 +216,16 @@ object AutoNotifyManager {
         return remote
     }
 
-    private fun ensureChannel(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+    private fun ensureChannel(context: Context): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return CHANNEL_ID
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return CHANNEL_ID
+        manager.existingAutoChannelId(CHANNEL_ID)?.let { return it }
         val name = context.getString(R.string.notify_channel_auto_create)
         val channel = NotificationChannel(CHANNEL_ID, name, NotificationManager.IMPORTANCE_LOW)
         channel.setShowBadge(false)
         channel.lockscreenVisibility = Notification.VISIBILITY_SECRET
         manager.createNotificationChannel(channel)
+        return CHANNEL_ID
     }
 
     private fun launchPendingIntent(context: Context): PendingIntent? {

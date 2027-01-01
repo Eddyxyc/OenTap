@@ -6,7 +6,7 @@
         <com.oentap.ledger.widget.CommonSettingSwitch android:id="@id/switch_finger"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 app:cs_title="@string/setting_finger"
-                app:cs_icon="@drawable/ot_lock" app:icon_tint="@color/settings_blue" />
+                app:cs_icon="@drawable/ot_lock" app:icon_tint="?attr/colorPrimary" />
         <com.oentap.ledger.widget.CommonSettingSwitch android:id="@id/switch_lock"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 app:cs_title="@string/lock_title"

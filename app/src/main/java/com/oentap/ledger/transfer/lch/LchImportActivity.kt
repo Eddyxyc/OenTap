@@ -21,7 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -336,7 +335,7 @@ class LchImportActivity : GlassPage() {
                 Text(title, fontWeight = FontWeight.Medium, fontSize = 16.sp)
                 if (dates != null) Text(dates, color = colors.onSurfaceVariantSummary, fontSize = 13.sp)
             }
-            AmountLabel("${rows.size} 笔", size = 16.sp, color = colorResource(R.color.md_theme_primary))
+            AmountLabel("${rows.size} 笔", size = 16.sp, color = MiuixTheme.colorScheme.primary)
         }
     }
 
@@ -373,7 +372,7 @@ class LchImportActivity : GlassPage() {
     @Composable
     private fun PhotoChoice(icon: Int, title: String, active: Boolean, file: String?, onClick: () -> Unit) {
         val colors = MiuixTheme.colorScheme
-        val accent = colorResource(R.color.md_theme_primary)
+        val accent = MiuixTheme.colorScheme.primary
         val shape = RoundedCornerShape(13.dp)
         val highlight = if (active) Modifier.background(accent.copy(.15f)).border(1.5.dp, accent, shape) else Modifier
         Row(Modifier.fillMaxWidth().clip(shape).then(highlight).semantics { selected = active }
@@ -389,7 +388,7 @@ class LchImportActivity : GlassPage() {
                 Text("更换", color = accent, fontSize = 14.sp)
                 Icon(painterResource(R.drawable.ot_check), null,
                     Modifier.size(23.dp).background(accent, CircleShape).padding(3.dp),
-                    tint = colorResource(R.color.md_theme_onPrimary))
+                    tint = MiuixTheme.colorScheme.onPrimary)
             } else {
                 Icon(painterResource(R.drawable.ot_arrow), null, Modifier.size(16.dp), tint = colors.onSurfaceVariantSummary)
             }

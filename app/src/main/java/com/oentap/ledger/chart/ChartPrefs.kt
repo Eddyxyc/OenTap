@@ -1,6 +1,7 @@
 package com.oentap.ledger.chart
 
 import android.content.Context
+import com.oentap.ledger.app.PreferenceFiles
 
 /**
  * 报表模块本地设置。
@@ -9,7 +10,6 @@ import android.content.Context
  */
 internal object ChartPrefs {
 
-    private const val PREFS = "xxjz_chart"
     private const val KEY_PIE_ITEM_COUNT = "chart_pie_item_count"
 
     const val DEFAULT_PIE_ITEM_COUNT = 5
@@ -28,5 +28,5 @@ internal object ChartPrefs {
     }
 
     private fun prefs(context: Context) =
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        PreferenceFiles.open(context, PreferenceFiles.CHART)
 }

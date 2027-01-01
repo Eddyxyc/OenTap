@@ -3,6 +3,8 @@ package com.oentap.ledger.transfer.backup
 import android.content.Context
 import android.content.SharedPreferences
 import com.google.gson.annotations.SerializedName
+import com.oentap.ledger.app.LegacyNames
+import com.oentap.ledger.app.PreferenceFiles
 
 /** v9 首批本地压缩包曾写入短字段名。读取兼容两种格式，导出使用固定名称。 */
 data class BackupPreference(
@@ -27,12 +29,7 @@ data class BackupPreferenceEntry(
 /**
  * 一点记自己的 SharedPreferences 用户数据备份规则。
  *
- * 只备份用户可迁移的数据；设备绑定或敏感信息明确排除：
- * - xxjz_webdav：WebDAV 密码由 Android Keystore 加密，换机不可解密，也不应随备份扩散；
- * - xxjz_lock：应用锁密码/手势，恢复旧锁可能把用户锁在门外；
- * - xxjz_widget：小组件只在跨天时记录的 last_day，属于瞬时状态；
- * - xxjz_transfer 中的目录 URI、上次备份/导入/导出路径与时间：属于当前设备的环境状态；
- * - xxjz_auto 中的待确认草稿与通知权限申请标记：属于瞬时/设备状态。
+ * WebDAV 凭据、应用锁、目录授权、小组件跨天记录和待确认草稿仅保存在当前设备。
  */
 internal object BackupPrefs {
 
@@ -61,22 +58,31 @@ internal object BackupPrefs {
 
     /** 新增偏好文件时在这里登记；v9 备份开始按白名单保存。 */
     val specs: List<Spec> = listOf(
-        Spec("xxjz_settings"),
-        Spec("xxjz_auto", excludedKeys = autoExcludedKeys),
-        Spec("xxjz_chart"),
-        Spec("xxjz_extra"),
-        Spec("xxjz_setting_extras"),
+        Spec(PreferenceFiles.SETTINGS),
+        Spec(PreferenceFiles.AUTO, excludedKeys = autoExcludedKeys),
+        Spec(PreferenceFiles.CHART),
+        Spec(PreferenceFiles.EXTRA),
+        Spec(PreferenceFiles.SETTING_EXTRAS),
         Spec("detail_create"),
         Spec("detail_actions"),
         Spec("search_history"),
-        Spec("xxjz_app_widget"),
-        Spec("xxjz_widget_config"),
-        Spec("xxjz_transfer", includedKeys = transferKeys)
+        Spec(PreferenceFiles.APP_WIDGET),
+        Spec(PreferenceFiles.WIDGET_CONFIG),
+        Spec(PreferenceFiles.TRANSFER, includedKeys = transferKeys)
     )
 
+    /** 只接收备份白名单内的配置，两种名称同时存在时采用新版。 */
+    fun normalize(preferences: List<BackupPreference>): List<BackupPreference> {
+        val incoming = preferences.associateBy { it.name }
+        return specs.mapNotNull { spec ->
+            incoming[spec.name] ?: if (spec.name in PreferenceFiles.names) {
+                incoming[LegacyNames.previous(spec.name)]?.copy(name = spec.name)
+            } else null
+        }
+    }
+
     fun capture(context: Context): List<BackupPreference> = specs.mapNotNull { spec ->
-        val all = context.applicationContext
-            .getSharedPreferences(spec.name, Context.MODE_PRIVATE).all
+        val all = PreferenceFiles.open(context, spec.name).all
         val entries = encodeEntries(all, spec)
         if (entries.isEmpty()) null else BackupPreference(spec.name, entries)
     }
@@ -119,8 +125,7 @@ internal object BackupPrefs {
     fun restore(context: Context, preferences: List<BackupPreference>) {
         val incoming = preferences.associateBy { it.name }
         for (spec in specs) {
-            val prefs = context.applicationContext
-                .getSharedPreferences(spec.name, Context.MODE_PRIVATE)
+            val prefs = PreferenceFiles.open(context, spec.name)
             val editor = prefs.edit()
             prefs.all.keys.filter { spec.allows(it) }.forEach { editor.remove(it) }
             incoming[spec.name]?.entries

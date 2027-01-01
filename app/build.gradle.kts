@@ -12,6 +12,8 @@ val keystoreProperties = Properties().apply {
 }
 // 本地正式发布用专用 release keystore；没有密钥文件的源码构建（如 PR/CI）回退 debug 签名。
 val releaseSigningName = if (keystoreProperties.getProperty("storeFile") != null) "release" else "debug"
+// 早期版本的链接协议和存储前缀，供旧入口和升级迁移共用。
+val legacyScheme = "xxjz"
 
 android {
     namespace = "com.oentap.ledger"
@@ -19,10 +21,12 @@ android {
 
     defaultConfig {
         applicationId = "com.oentap.ledger"
+        manifestPlaceholders["legacyScheme"] = legacyScheme
+        buildConfigField("String", "LEGACY_SCHEME", "\"$legacyScheme\"")
         minSdk = 24
         targetSdk = 36
-        versionCode = 141
-        versionName = "0.0.35"
+        versionCode = 142
+        versionName = "0.0.36"
         multiDexEnabled = true
     }
 

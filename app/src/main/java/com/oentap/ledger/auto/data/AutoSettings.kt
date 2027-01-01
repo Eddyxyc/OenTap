@@ -1,12 +1,13 @@
 package com.oentap.ledger.auto.data
 
 import android.content.Context
+import com.oentap.ledger.app.PreferenceFiles
 import android.content.SharedPreferences
 
 /**
  * 自动记账设置（对应原版 x9.d 里的 auto 相关字段 + AppConfigEntity 里的 auto_* 键）。
  *
- * 独立 SharedPreferences（xxjz_auto）而不是塞进 core/Settings.kt：
+ * 自动记账偏好单独存储。
  * 无障碍服务需要同步读开关，且本模块的自有配置较多，独立文件可避免与其它模块互相影响。
  */
 class AutoSettings private constructor(private val sp: SharedPreferences) {
@@ -260,7 +261,6 @@ class AutoSettings private constructor(private val sp: SharedPreferences) {
         /** 通知数据：今日结余。 */
         const val DATA_BALANCE = 2
 
-        private const val PREFS = "xxjz_auto"
 
         private const val KEY_ENABLED = "auto_enabled"
         private const val KEY_SMS = "auto_sms"
@@ -302,7 +302,7 @@ class AutoSettings private constructor(private val sp: SharedPreferences) {
         fun get(context: Context): AutoSettings =
             instance ?: synchronized(this) {
                 instance ?: AutoSettings(
-                    context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    PreferenceFiles.open(context, PreferenceFiles.AUTO)
                 ).also { instance = it }
             }
     }

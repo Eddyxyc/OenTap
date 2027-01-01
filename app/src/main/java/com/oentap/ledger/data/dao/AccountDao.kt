@@ -33,13 +33,13 @@ interface AccountDao {
           AND EXISTS (
             SELECT 1 FROM import_batch b JOIN detail d
               ON d.bookId = b.bookId AND d.lastUpdateTime = b.time AND d.[from] = 4
-            WHERE b.bookId = a.bookId AND b.sourceName = 'XXJZ'
+            WHERE b.bookId = a.bookId AND b.sourceName = :sourceName
               AND a.[order] BETWEEN b.time AND b.time + 300000
               AND (d.accountId = a.id OR d.account2Id = a.id)
               AND instr(',' || b.detailIds || ',', ',' || d.id || ',') > 0
           )
     """)
-    suspend fun legacyXlsAccounts(): List<AccountEntity>
+    suspend fun legacyXlsAccounts(sourceName: String): List<AccountEntity>
 
     @Query("SELECT * FROM account WHERE id = :id")
     suspend fun find(id: Long): AccountEntity?

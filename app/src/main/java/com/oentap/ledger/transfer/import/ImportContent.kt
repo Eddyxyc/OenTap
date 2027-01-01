@@ -13,7 +13,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -33,7 +32,7 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val sources = listOf(ImportSource.WECHAT, ImportSource.ALIPAY, ImportSource.LCH,
-    ImportSource.XXJZ, ImportSource.OTHER, ImportSource.CUSTOM)
+    ImportSource.XIAOXING_XLS, ImportSource.OTHER, ImportSource.CUSTOM)
 
 @Composable
 internal fun ImportContent(
@@ -99,7 +98,7 @@ internal fun SourceGlyph(source: ImportSource) {
         ImportSource.WECHAT -> R.drawable.ot_chat to Color(0xFF15AA68)
         ImportSource.ALIPAY -> R.drawable.ot_wallet to Color(0xFF2889FC)
         ImportSource.LCH -> R.drawable.ot_archive to Color(0xFF5968EA)
-        ImportSource.XXJZ -> R.drawable.ot_sheet to Color(0xFF13A49D)
+        ImportSource.XIAOXING_XLS -> R.drawable.ot_sheet to Color(0xFF13A49D)
         ImportSource.OTHER -> R.drawable.ot_book to Color(0xFFF08B32)
         ImportSource.CUSTOM -> R.drawable.ot_template to Color(0xFF8F6ADE)
     }
@@ -109,7 +108,7 @@ internal fun SourceGlyph(source: ImportSource) {
 @Composable
 private fun SourceRow(source: ImportSource, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
-    val accent = colorResource(R.color.md_theme_primary)
+    val accent = MiuixTheme.colorScheme.primary
     val shape = RoundedCornerShape(13.dp)
     val highlight = if (selected) Modifier.background(accent.copy(alpha = .15f))
         .border(1.5.dp, accent, shape) else Modifier
@@ -124,7 +123,7 @@ private fun SourceRow(source: ImportSource, selected: Boolean, enabled: Boolean,
         if (selected) {
             Icon(painterResource(R.drawable.ot_check), null,
                 Modifier.size(23.dp).background(accent, CircleShape).padding(3.dp),
-                tint = colorResource(R.color.md_theme_onPrimary))
+                tint = MiuixTheme.colorScheme.onPrimary)
         }
     }
 }

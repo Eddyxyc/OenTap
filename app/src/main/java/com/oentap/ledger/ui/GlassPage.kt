@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
+import com.oentap.ledger.core.base.ThemedActivity
 import com.oentap.ledger.core.util.FontScaleHelper
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -38,7 +39,7 @@ import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
-abstract class GlassPage : AppCompatActivity() {
+abstract class GlassPage : ThemedActivity() {
     override fun attachBaseContext(newBase: Context) = super.attachBaseContext(FontScaleHelper.wrap(newBase))
 
     override fun onCreate(savedInstanceState: Bundle?) {

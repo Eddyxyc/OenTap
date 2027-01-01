@@ -81,7 +81,7 @@ class ImportManageActivity : GlassPage() {
                         Row(Modifier.weight(1f).clickable(enabled = !saving, onClickLabel = "查看明细") { open(batch) }
                             .padding(start = 14.dp, top = 15.dp, bottom = 15.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            SourceGlyph(ImportSource.entries.find { it.name == batch.sourceName } ?: ImportSource.OTHER)
+                            SourceGlyph(ImportSource.fromName(batch.sourceName) ?: ImportSource.OTHER)
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Text(batch.title, fontSize = 16.sp, fontWeight = FontWeight.Medium,
                                     maxLines = 2, overflow = TextOverflow.Ellipsis)

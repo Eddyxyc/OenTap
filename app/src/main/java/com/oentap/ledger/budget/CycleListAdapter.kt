@@ -8,13 +8,15 @@ import android.content.res.ColorStateList
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import androidx.core.content.ContextCompat
+import androidx.annotation.ColorInt
 import androidx.recyclerview.widget.RecyclerView
 import com.oentap.ledger.R
 import com.oentap.ledger.budget.cycle.CycleDetailModel
 import com.oentap.ledger.budget.cycle.CycleSchedule
 import com.oentap.ledger.core.Settings
+import com.oentap.ledger.core.ThemeAccent
 import com.oentap.ledger.core.util.CategoryIcon
+import com.oentap.ledger.core.widget.WidgetUtils
 import com.oentap.ledger.data.entity.CycleEntity
 import com.oentap.ledger.detail.DetailFormat
 import com.oentap.ledger.ui.LedgerGroup
@@ -182,7 +184,7 @@ class CycleListAdapter(private val callbacks: Callbacks) :
                     cycle.errorMsg
                 }
                 binding.tvInfo.text = infoText(context, cycle)
-                applyColor(context, COLOR_ERROR)
+                applyColor(context.getColor(R.color.md_theme_error))
                 return
             }
             if (finished) {
@@ -192,7 +194,7 @@ class CycleListAdapter(private val callbacks: Callbacks) :
                     if (installment) R.string.cycle_stop_installment else R.string.cycle_stop
                 )
                 binding.tvInfo.text = infoText(context, cycle)
-                applyColor(context, COLOR_NORMAL)
+                applyColor(WidgetUtils.colorOnSurfaceVariant(context))
                 return
             }
 
@@ -208,7 +210,7 @@ class CycleListAdapter(private val callbacks: Callbacks) :
 
             binding.tvDate.text = statusText(context, cycle, template, installment)
             binding.tvInfo.text = infoText(context, cycle)
-            applyColor(context, if (cycle.isPause) COLOR_NORMAL else COLOR_PRIMARY)
+            applyColor(if (cycle.isPause) WidgetUtils.colorOnSurfaceVariant(context) else ThemeAccent.primary(context))
         }
 
         /** 下次生成时间文案（原版 CycleActivity.bindChildHolder 的 tvDate 分支）。 */
@@ -286,8 +288,7 @@ class CycleListAdapter(private val callbacks: Callbacks) :
             return if (end == null) base else base + "，" + end
         }
 
-        private fun applyColor(context: Context, color: Int) {
-            val tint = ContextCompat.getColor(context, color)
+        private fun applyColor(@ColorInt tint: Int) {
             binding.tvDate.setTextColor(tint)
             binding.tvInfo.setTextColor(tint)
             binding.tvDate.compoundDrawableTintList = ColorStateList.valueOf(tint)
@@ -298,9 +299,5 @@ class CycleListAdapter(private val callbacks: Callbacks) :
     companion object {
         private const val TYPE_GROUP = 0
         private const val TYPE_ITEM = 1
-
-        private val COLOR_PRIMARY = R.color.md_theme_primary
-        private val COLOR_NORMAL = R.color.md_theme_onSurfaceVariant
-        private val COLOR_ERROR = R.color.md_theme_error
     }
 }

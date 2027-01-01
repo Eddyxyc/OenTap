@@ -25,6 +25,7 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.oentap.ledger.R
 import com.oentap.ledger.core.Settings
+import com.oentap.ledger.core.ThemeAccent
 import com.oentap.ledger.core.util.CategoryCircleIcon
 import com.oentap.ledger.core.widget.WidgetUtils
 import com.oentap.ledger.data.entity.CategoryEntity
@@ -49,7 +50,7 @@ internal class EntryCategoryPicker(
     private val excluded: Boolean = false
 ) : LinearLayout(context) {
     private val groups = subs.groupBy { it.categoryId }
-    private val primary = WidgetUtils.colorPrimary(context)
+    private val primary = ThemeAccent.primary(context)
     private val normal = WidgetUtils.colorOnSurface(context)
     private val muted = WidgetUtils.colorOnSurfaceVariant(context)
     private val grouped = type == DetailEntity.TYPE_SPEEDING ||

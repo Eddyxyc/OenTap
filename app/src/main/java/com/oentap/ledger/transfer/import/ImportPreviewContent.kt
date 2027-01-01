@@ -71,7 +71,7 @@ internal fun PreviewRow(
 ) {
     val context = LocalContext.current
     val colors = MiuixTheme.colorScheme
-    val primary = colorResource(R.color.md_theme_primary)
+    val primary = MiuixTheme.colorScheme.primary
     val name = listOf(row.categoryName, row.itemName).filter { it.isNotBlank() }.distinct().joinToString(" / ")
         .ifEmpty { context.getString(when (row.detailType) {
             DetailEntity.TYPE_INCOME -> R.string.income

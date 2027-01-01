@@ -18,6 +18,7 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.oentap.ledger.R
+import com.oentap.ledger.core.ThemeAccent
 import com.oentap.ledger.auto.parser.ParserModel
 import com.oentap.ledger.databinding.AutoConfirmPanelBinding
 
@@ -53,7 +54,10 @@ internal class AutoConfirmOverlay(
     fun show(): Boolean {
         val app = context.applicationContext
         val wm = app.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return false
-        val themed = ContextThemeWrapper(app, R.style.Theme_OenTap)
+        val themed = ContextThemeWrapper(app, R.style.Theme_OenTap).apply {
+            theme.applyStyle(ThemeAccent.overlay(this), true)
+            theme.applyStyle(R.style.OenTapAccentControls, true)
+        }
         val binding = AutoConfirmPanelBinding.inflate(LayoutInflater.from(themed))
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,

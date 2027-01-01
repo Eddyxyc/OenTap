@@ -112,7 +112,6 @@ public final class MonthViewPager extends ViewPager {
                 MonthViewPager.this.setLayoutParams(layoutParams);
             }
 
-            /* JADX WARN: Type inference failed for: r7v1, types: [android.content.Context, com.cxincx.base.activity.MvvmActivity, com.cxincx.xxjz.base.XxLoadingActivity, com.cxincx.xxjz.detail.DetailCalendarActivity] */
             public void onPageSelected(int i10) {
                 CalendarLayout calendarLayout;
                 v vVar2 = MonthViewPager.this.mDelegate;

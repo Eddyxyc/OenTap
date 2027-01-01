@@ -4,7 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
-import androidx.appcompat.app.AppCompatActivity
+import com.oentap.ledger.core.base.ThemedActivity
 import androidx.lifecycle.lifecycleScope
 import com.oentap.ledger.R
 import com.oentap.ledger.app.UpgradeMigration
@@ -22,7 +22,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /** 启动页：初始化默认数据 / 当前账本，按需解锁，然后进入主框架。 */
-class StartupActivity : AppCompatActivity() {
+class StartupActivity : ThemedActivity() {
 
     override fun attachBaseContext(newBase: android.content.Context) {
         super.attachBaseContext(com.oentap.ledger.core.util.FontScaleHelper.wrap(newBase))

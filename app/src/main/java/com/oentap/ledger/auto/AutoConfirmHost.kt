@@ -35,7 +35,7 @@ object AutoConfirmHost {
 
     internal const val TAG = "XxAuto"
 
-    private const val CHANNEL_ID = "xxjz_auto_confirm"
+    private const val CHANNEL_ID = "oentap_auto_confirm"
     private const val NOTIFY_ID = 1001
     private const val SHOWING_TIMEOUT_MS = 120_000L
 
@@ -196,7 +196,7 @@ object AutoConfirmHost {
             }
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 ?: return
-            ensureChannel(context, manager)
+            val channelId = ensureChannel(context, manager)
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             val pendingIntent = PendingIntent.getActivity(
                 context,
@@ -208,7 +208,7 @@ object AutoConfirmHost {
                 ?: AutoSourceMeta.appName(context, packageName)
             val amount = model.currencyCode?.plus(" ").orEmpty() + AmountUtils.plain(Math.abs(model.entity.amount))
             val text = context.getString(R.string.auto_confirm_notify_text, channel, amount)
-            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            val notification = NotificationCompat.Builder(context, channelId)
                 .setSmallIcon(R.drawable.oentap_mark)
                 .setContentTitle(context.getString(R.string.auto_confirm_notify_title))
                 .setContentText(text)
@@ -223,9 +223,9 @@ object AutoConfirmHost {
         }
     }
 
-    private fun ensureChannel(context: Context, manager: NotificationManager) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+    private fun ensureChannel(context: Context, manager: NotificationManager): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return CHANNEL_ID
+        manager.existingAutoChannelId(CHANNEL_ID)?.let { return it }
         val channel = NotificationChannel(
             CHANNEL_ID,
             context.getString(R.string.auto_confirm_notify_channel),
@@ -233,6 +233,7 @@ object AutoConfirmHost {
         )
         channel.description = context.getString(R.string.auto_confirm_notify_channel_desc)
         manager.createNotificationChannel(channel)
+        return CHANNEL_ID
     }
 
     private fun cancelPendingNotification(context: Context) {

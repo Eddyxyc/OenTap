@@ -27,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -109,7 +108,7 @@ internal fun ChoicePanel(
             }
         }
         val shape = RoundedCornerShape(20.dp)
-        val highlight = colorResource(R.color.md_theme_primary)
+        val highlight = MiuixTheme.colorScheme.primary
         val listState = key(query, group) {
             val first = remember {
                 if (multi || query.isNotBlank()) 0
@@ -150,7 +149,7 @@ internal fun ChoicePanel(
                         // 所有选择入口使用同一套圆角勾选态，避免单选圆形、多选方形在相邻页面跳变。
                         Box(Modifier.size(22.dp).background(if (checked) highlight else colors.onSurface.copy(.08f),
                             RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
-                            if (checked) Icon(painterResource(R.drawable.ot_check), null, Modifier.size(16.dp), tint = colorResource(R.color.md_theme_onPrimary))
+                            if (checked) Icon(painterResource(R.drawable.ot_check), null, Modifier.size(16.dp), tint = MiuixTheme.colorScheme.onPrimary)
                         }
                     }
                 }

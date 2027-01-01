@@ -44,13 +44,8 @@ class ImportTestReceiver : BroadcastReceiver() {
                     return@Thread
                 }
                 android.util.Log.d(TAG, "解析 " + file.absolutePath + " size=" + file.length())
-                val source = when (intent.getStringExtra(EXTRA_SOURCE)?.lowercase()) {
-                    "alipay" -> ImportSource.ALIPAY
-                    "xxjz" -> ImportSource.XXJZ
-                    "custom" -> ImportSource.CUSTOM
-                    "other" -> ImportSource.OTHER
-                    else -> ImportSource.WECHAT
-                }
+                val source = ImportSource.fromName(intent.getStringExtra(EXTRA_SOURCE)?.uppercase())
+                    ?: ImportSource.WECHAT
                 val onlySi = intent.getBooleanExtra(EXTRA_ONLY_SI, false)
                 val tables = TableReader.readBytes(app, file.readBytes(), file.name)
                 val parsed = BillParser.parse(source, file.name, tables, null)

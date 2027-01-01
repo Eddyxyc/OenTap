@@ -4,6 +4,7 @@ import android.app.Activity
 import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
+import com.oentap.ledger.BuildConfig
 import com.oentap.ledger.R
 import com.oentap.ledger.auto.AutoConfirmHost
 import com.oentap.ledger.auto.AutoStarter
@@ -18,7 +19,7 @@ class SchemeEntryActivity : Activity() {
         val data = intent.data
         if (!Settings.get(this).enableScheme) {
             toast(R.string.scheme_error_no_open)
-        } else if (data != null && data.isHierarchical && data.scheme in setOf("oentap", "xxjz")) {
+        } else if (data != null && data.isHierarchical && data.scheme in setOf("oentap", BuildConfig.LEGACY_SCHEME)) {
             when (data.path?.takeIf { it.isNotEmpty() } ?: "/" + data.host) {
                 "/create" -> DetailCreateActivity.startWithScheme(this, data.toString())
                 "/dialog" -> showConfirmation(data)

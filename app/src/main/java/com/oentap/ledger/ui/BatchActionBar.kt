@@ -102,7 +102,7 @@ internal fun BatchActionBar(
                         val tint = when {
                             !enabled -> colors.onSurface.copy(alpha = .38f)
                             action.destructive -> colors.error
-                            else -> colorResource(R.color.md_theme_primary)
+                            else -> MiuixTheme.colorScheme.primary
                         }
                         Row(Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
                             .background(tint.copy(alpha = if (enabled) .10f else .05f))

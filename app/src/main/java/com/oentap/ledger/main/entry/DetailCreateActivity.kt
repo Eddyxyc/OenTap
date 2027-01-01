@@ -26,6 +26,7 @@ import com.oentap.ledger.core.util.AmountUtils
 import com.oentap.ledger.core.util.DateUtils
 import com.oentap.ledger.core.util.InsetsUtils
 import com.oentap.ledger.core.Settings
+import com.oentap.ledger.core.ThemeAccent
 import com.oentap.ledger.core.base.BaseActivity
 import com.oentap.ledger.ui.LedgerAction
 import com.oentap.ledger.ui.showLedgerActions
@@ -42,6 +43,7 @@ import com.oentap.ledger.databinding.DetailCreateActivityBinding
 import com.oentap.ledger.extra.ExtraReconciliation
 import com.oentap.ledger.misc.DetailPhotoStore
 import com.oentap.ledger.setting.SettingExtras
+import com.oentap.ledger.sms.SmsStore
 import com.oentap.ledger.widget.BookSelectSheet
 import com.oentap.ledger.widget.keyboard.OnKbConfirmListener
 import com.oentap.ledger.widget.keyboard.OnKbTextChangeListener
@@ -345,7 +347,7 @@ class DetailCreateActivity : BaseActivity(), OnKbConfirmListener, OnKbTextChange
                 text = "管理"
                 textSize = 15f
                 setPadding(dp(12), dp(8), dp(12), dp(8))
-                setTextColor(com.oentap.ledger.core.widget.WidgetUtils.colorPrimary(context))
+                setTextColor(ThemeAccent.primary(context))
                 setOnClickListener {
                     sheet.dismiss()
                     com.oentap.ledger.scheme.SchemeActivity.start(context)
@@ -1574,14 +1576,20 @@ class DetailCreateActivity : BaseActivity(), OnKbConfirmListener, OnKbTextChange
                     affected.forEach { repository.recomputeAccountBalance(it) }
                 }
                 // 原版 c3.m.k：组合支付/收款/转账按账户拆成多条明细，挂同一个 detail_link
-                val touchedAccounts = com.oentap.ledger.detail.extra.ComboSplitter.save(
-                    db = db,
-                    template = entity,
-                    items = multi,
-                    fee = fee,
-                    outInclude = tab.handlingFeeOutInclude,
-                    interest = interest
-                )
+                val touchedAccounts = db.withTransaction {
+                    var firstId = 0L
+                    val accounts = com.oentap.ledger.detail.extra.ComboSplitter.save(
+                        db = db,
+                        template = entity,
+                        items = multi,
+                        fee = fee,
+                        outInclude = tab.handlingFeeOutInclude,
+                        interest = interest,
+                        onFirstSaved = { firstId = it }
+                    )
+                    linkSourceSms(firstId)
+                    accounts
+                }
                 touchedAccounts.forEach { repository.recomputeAccountBalance(it) }
                 multi.firstOrNull()?.let { first ->
                     db.accountDao().find(first.accountId)?.let { acc ->
@@ -1695,10 +1703,20 @@ class DetailCreateActivity : BaseActivity(), OnKbConfirmListener, OnKbTextChange
         db.accountDao().find(entity.accountId)?.let { account ->
             db.accountDao().update(account.copy(recentUseData = System.currentTimeMillis()))
         }
+        linkSourceSms(entity.id)
+    }
+
+    /** 仅在明细提交时关联原短信。用户调整记账时间后，仍按原时间匹配。 */
+    private suspend fun linkSourceSms(detailId: Long) {
+        val smsId = intent.getLongExtra(EXTRA_SOURCE_SMS_ID, 0L)
+        if (smsId > 0L && detailId > 0L) {
+            SmsStore.markHandled(this, smsId, intent.getLongExtra(EXTRA_INIT_TIME, 0L), detailId)
+        }
     }
 
     /** 再记时按重置设置保留金额，并退出编辑状态。 */
     private suspend fun restartForNext(db: AppDatabase, bookId: Long) {
+        intent.removeExtra(EXTRA_SOURCE_SMS_ID)
         binding.tvChecked.visibility = android.view.View.GONE
         binding.fabLink.visibility = android.view.View.GONE
         val defaultMember = runCatching {
@@ -1839,6 +1857,7 @@ class DetailCreateActivity : BaseActivity(), OnKbConfirmListener, OnKbTextChange
 
         /** 原版 DetailCreateStarter 的 "init4"：指定新建明细的记账时间。 */
         const val EXTRA_INIT_TIME = "init4"
+        private const val EXTRA_SOURCE_SMS_ID = "source_sms_id"
 
         /**
          * 原版 DetailCreateStarter 的 "init2"：指定预选账户（账户详情页 FAB 走这条）。
@@ -1916,11 +1935,11 @@ class DetailCreateActivity : BaseActivity(), OnKbConfirmListener, OnKbTextChange
         }
 
         /** 原版 startToCreateNew(context, millis)：带日期新建一笔。 */
-        fun startAt(context: android.content.Context, time: Long) {
-            context.startActivity(
-                android.content.Intent(context, DetailCreateActivity::class.java)
-                    .putExtra(EXTRA_INIT_TIME, time)
-            )
+        fun startAt(context: android.content.Context, time: Long, smsId: Long = 0L) {
+            val intent = android.content.Intent(context, DetailCreateActivity::class.java)
+                .putExtra(EXTRA_INIT_TIME, time)
+            if (smsId > 0L) intent.putExtra(EXTRA_SOURCE_SMS_ID, smsId)
+            context.startActivity(intent)
         }
 
         /** 原版 startToCreateNewByCopy(context, id)：复制一笔明细。 */

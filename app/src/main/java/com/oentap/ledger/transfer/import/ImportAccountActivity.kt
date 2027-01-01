@@ -126,7 +126,7 @@ class ImportAccountActivity : GlassPage() {
             item {
                 Card(group.padding(top = 8.dp, bottom = 10.dp)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val accent = colorResource(R.color.md_theme_primary)
+                        val accent = MiuixTheme.colorScheme.primary
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(painterResource(R.drawable.ot_book), null, Modifier.size(21.dp), tint = accent)
                             Text(data.options.bookName.ifBlank { getString(R.string.import_account_title, names.size) },
@@ -162,7 +162,7 @@ class ImportAccountActivity : GlassPage() {
         val (label, tint) = when {
             linked != null -> "已关联" to colorResource(R.color.icon_type_green)
             account != null -> "将新建" to colorResource(R.color.md_theme_tertiary)
-            else -> "待关联" to colorResource(R.color.md_theme_primary)
+            else -> "待关联" to MiuixTheme.colorScheme.primary
         }
         val summary = if (account == null) "选择本地账户" else {
             val typeName = AccountTypes.nameOf(this, account.type)

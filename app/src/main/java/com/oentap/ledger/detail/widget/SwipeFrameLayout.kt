@@ -8,7 +8,7 @@ import kotlin.math.abs
 import kotlin.math.atan2
 
 /**
- * 横向滑动手势容器（原版 com.cxincx.xxjz.detail.widget.SwipeFrameLayout）。
+ * 横向滑动手势容器。
  *
  * 手指横向移动超过 100px 且角度小于 30° 时判定为左右滑动，回调给 [OnSwipeListener]。
  */
@@ -18,7 +18,6 @@ open class SwipeFrameLayout @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : FrameLayout(context, attrs, defStyleAttr) {
 
-    /** 原版 com.cxincx.xxjz.detail.widget.w。 */
     interface OnSwipeListener {
         /** 手指向右滑（原版 w.c()）。 */
         fun onSwipeRight()

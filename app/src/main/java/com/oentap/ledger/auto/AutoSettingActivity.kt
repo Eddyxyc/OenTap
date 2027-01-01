@@ -151,7 +151,7 @@ class AutoSettingActivity : GlassPage() {
                             else -> "已开启交易短信识别"
                         },
                         onCheckedChange = { onSmsRowClick() })
-                    ArrowPreference(title = getString(R.string.sms_list),
+                    ArrowPreference(title = getString(R.string.sms_list_title),
                         onClick = { SmsActivity.start(this@AutoSettingActivity) })
                     ArrowPreference(title = getString(R.string.sms_filter), summary = getString(R.string.sms_filter_sub),
                         onClick = { SmsFilterActivity.start(this@AutoSettingActivity) })

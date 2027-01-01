@@ -11,6 +11,8 @@ import com.oentap.ledger.app.UpgradeMigration
 import com.oentap.ledger.data.AppDatabase
 import com.oentap.ledger.misc.DetailPhotoStore
 import com.oentap.ledger.transfer.TransferPrefs
+import com.oentap.ledger.transfer.import.ImportBatchStore
+import com.oentap.ledger.transfer.import.ImportSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.BufferedOutputStream
@@ -57,6 +59,7 @@ class BackupManager(private val context: Context) {
 
     /** 读取全量数据生成快照。 */
     suspend fun createSnapshot(): BackupSnapshot = withContext(Dispatchers.IO) {
+        ImportBatchStore.migrateLegacyIfNeeded(context, db)
         db.withTransaction {
         val books = db.accountBookDao().allIncludingDeleted()
         // 一次读取整张明细表：不再只遍历有效账本，避免遗漏已删除账本、回收站和软删除明细。
@@ -535,7 +538,9 @@ class BackupManager(private val context: Context) {
                 snapshot.summaries.forEach { db.chartSummaryDao().put(it) }
                 snapshot.importTypeMaps.forEach { db.importTypeMapDao().put(it) }
                 // v7：导入批次历史（原版整库备份自带 ImportBillEntity）
-                if (snapshot.version >= 7) snapshot.importBatches.forEach { db.importBatchDao().put(it) }
+                if (snapshot.version >= 7) snapshot.importBatches.forEach { batch ->
+                    db.importBatchDao().put(batch.copy(sourceName = ImportSource.normalizeName(batch.sourceName)))
+                }
                 // v6：周期任务、类别记忆、自动记账映射与草稿
                 snapshot.cycles.forEach { db.cycleDao().insert(it) }
                 snapshot.typeMaps.forEach { db.typeMapDao().put(it) }
@@ -554,7 +559,10 @@ class BackupManager(private val context: Context) {
             }
             // v9：SharedPreferences 用户设置（白名单）与数据库同一份快照恢复；
             // 未包含在备份里的设备/敏感键保持当前设备值。
-            if (snapshot.version >= 9) runCatching { BackupPrefs.restore(context, snapshot.preferences) }
+            if (snapshot.version >= 9) runCatching {
+                BackupPrefs.restore(context, snapshot.preferences)
+                ImportBatchStore.migrateLegacyIfNeeded(context, db)
+            }
             // 恢复后校验当前账本和自动记账引用，避免快照里的旧 id 失效。
             runCatching {
                 UpgradeMigration.repairSelections(context, db)

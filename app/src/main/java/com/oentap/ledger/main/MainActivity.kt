@@ -6,7 +6,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Bundle
 import android.view.View
-import androidx.appcompat.app.AppCompatActivity
+import com.oentap.ledger.core.base.ThemedActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.GravityCompat
 import androidx.fragment.app.Fragment
@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -61,7 +60,7 @@ import com.oentap.ledger.databinding.MainActivityBinding
 /**
  * 主框架：ViewPager 三页（明细/账户/报表）+ 底部导航 + 左侧抽屉。
  */
-class MainActivity : AppCompatActivity() {
+class MainActivity : ThemedActivity() {
 
     companion object {
         const val EXTRA_IMPORTED_BOOK = "com.oentap.ledger.IMPORTED_BOOK"
@@ -118,11 +117,6 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         checkAutoOnLaunch = savedInstanceState == null && !intent.getBooleanExtra(EXTRA_IMPORTED_BOOK, false)
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
-            com.oentap.ledger.core.Settings.get(this).dynamicTheme
-        ) {
-            com.google.android.material.color.DynamicColors.applyToActivityIfAvailable(this)
-        }
         enableEdgeToEdge()
         binding = MainActivityBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -236,7 +230,7 @@ class MainActivity : AppCompatActivity() {
         Box(Modifier.fillMaxSize()) {
             val centered = addPosition == 1
             val extraSpace = if (centered && showNavigation) 74.dp else 0.dp
-            Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(colorResource(R.color.md_theme_background))) {
+            Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(MiuixTheme.colorScheme.surface)) {
                 // Keep the status inset on the shell when ViewPager2 recycles a page.
                 AndroidView(factory = ::newPager,
                     modifier = Modifier.fillMaxSize().statusBarsPadding().padding(bottom = extraSpace))
@@ -328,7 +322,7 @@ class MainActivity : AppCompatActivity() {
             R.id.navigation_recycle -> startActivity(
                 android.content.Intent(this, com.oentap.ledger.extra.RecycleTypeActivity::class.java)
             )
-            R.id.navigation_feedback -> com.oentap.ledger.extra.HelpActivity.start(this)
+            R.id.navigation_help -> com.oentap.ledger.extra.HelpActivity.start(this)
             R.id.navigation_vip -> com.oentap.ledger.setting.SettingNav.open(this, "com.oentap.ledger.setting.AboutActivity")
         }
     }

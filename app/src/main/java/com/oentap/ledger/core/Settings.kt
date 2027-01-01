@@ -1,6 +1,7 @@
 package com.oentap.ledger.core
 
 import android.content.Context
+import com.oentap.ledger.app.PreferenceFiles
 import android.content.SharedPreferences
 import androidx.appcompat.app.AppCompatDelegate
 import com.oentap.ledger.auto.data.AutoSettings
@@ -19,15 +20,20 @@ class Settings private constructor(private val sp: SharedPreferences) {
             sp.edit().putInt(KEY_THEME_MODE, value).apply()
         }
 
-    /** 动态主题（Material You 跟随壁纸取色）。原版默认关闭，配色用 md_theme_* 静态色板。 */
-    var dynamicTheme: Boolean
-        get() = sp.getBoolean(KEY_DYNAMIC_THEME, false)
-        set(value) {
-            sp.edit().putBoolean(KEY_DYNAMIC_THEME, value).apply()
-        }
+    val themeAccent: String
+        get() = sp.getString(KEY_THEME_ACCENT, "blue") ?: "blue"
 
-    /** 主题颜色索引，0 = 默认（跟随动态取色）。 */
-        /** 收支配色：true = 支出红/收入绿，false = 支出绿/收入红。 */
+    val dynamicTheme: Boolean
+        get() = sp.getBoolean(KEY_DYNAMIC_THEME, false)
+
+    /** null 表示跟随壁纸，保留上次手选色供关闭时恢复。 */
+    fun setThemeAccent(preset: String?) {
+        val editor = sp.edit().putBoolean(KEY_DYNAMIC_THEME, preset == null)
+        if (preset != null) editor.putString(KEY_THEME_ACCENT, preset)
+        editor.apply()
+    }
+
+    /** 收支配色：true = 支出红/收入绿，false = 支出绿/收入红。 */
     var amountColorRed: Boolean
         get() = sp.getBoolean(KEY_AMOUNT_COLOR_RED, true)
         set(value) {
@@ -656,6 +662,7 @@ class Settings private constructor(private val sp: SharedPreferences) {
 
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_DYNAMIC_THEME = "dynamic_theme"
+        private const val KEY_THEME_ACCENT = "theme_accent"
                 private const val KEY_AMOUNT_COLOR_RED = "amount_color_red"
         private const val KEY_FONT_FOLLOW_SYSTEM = "font_follow_system"
         private const val KEY_FONT_SCALE = "font_scale"
@@ -719,7 +726,6 @@ class Settings private constructor(private val sp: SharedPreferences) {
         private const val KEY_WRITE_LOG = "write_log"
         private const val KEY_CURRENT_BOOK_ID = "current_book_id"
 
-        private const val PREFS = "xxjz_settings"
 
         @Volatile
         private var instance: Settings? = null
@@ -727,7 +733,7 @@ class Settings private constructor(private val sp: SharedPreferences) {
         fun get(context: Context): Settings {
             return instance ?: synchronized(this) {
                 instance ?: Settings(
-                    context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    PreferenceFiles.open(context, PreferenceFiles.SETTINGS)
                 ).also { settings ->
                     if (!settings.sp.contains(KEY_REMOVE_RECENT) && AutoSettings.get(context).legacyRemoveRecent) {
                         settings.removeRecent = true

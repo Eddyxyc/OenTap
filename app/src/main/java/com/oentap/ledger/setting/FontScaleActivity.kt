@@ -7,7 +7,7 @@ import com.oentap.ledger.core.base.GlassViewActivity
 import com.oentap.ledger.databinding.SettingFontScaleActivityBinding
 
 /**
- * 字体大小（原版 com.cxincx.xxjz.setting.SettingFontScaleActivity，布局 setting_font_scale_activity.xml）。
+ * 字体大小。
  *
  * 滑块 9 ~ 13 对应 0.9f ~ 1.3f；示例文字按比例缩放并显示档位名（小号/标准/大号/超大/特大）。
  * 原版在 onBackPressedCompat / onStop 里落库，这里同样两处都保存，拖动时也实时保存，

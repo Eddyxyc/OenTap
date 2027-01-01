@@ -6,8 +6,8 @@ import com.google.gson.Gson
 import com.oentap.ledger.data.AppDatabase
 import com.oentap.ledger.data.entity.AccountEntity
 import com.oentap.ledger.data.entity.CategoryEntity
-import com.oentap.ledger.data.dao.ImportBatchDao
 import com.oentap.ledger.data.entity.DetailEntity
+import com.oentap.ledger.data.entity.ImportBatchEntity
 import com.oentap.ledger.data.entity.ImportTypeMapEntity
 import com.oentap.ledger.data.entity.MemberEntity
 import com.oentap.ledger.data.entity.ShopEntity
@@ -561,21 +561,13 @@ class ImportEngine(private val db: AppDatabase) {
     )
 }
 
-/**
- * 导入批次记录（原版 ImportBillEntity）。
- *
- * 0.0.63 起落到 Room 的 `import_batch` 表：清缓存/换机后批次列表与已导入明细保持一致
- * （transfer.md #20）。首次访问时把旧的 SharedPreferences JSON 迁进库并清空旧键。
- */
+/** 导入批次保存在 Room，旧偏好中的批次随升级或备份恢复迁入。 */
 object ImportBatchStore {
 
-    private val gson = Gson()
-    private const val KEY = "import_batches"
-
     suspend fun list(context: Context): List<ImportBatch> {
-        val dao = AppDatabase.get(context).importBatchDao()
-        migrateLegacyIfNeeded(context, dao)
-        return dao.all().map { it.toModel() }
+        val db = AppDatabase.get(context)
+        migrateLegacyIfNeeded(context, db)
+        return db.importBatchDao().all().map { it.toModel() }
     }
 
     suspend fun save(context: Context, batch: ImportBatch) {
@@ -592,37 +584,50 @@ object ImportBatchStore {
         dao.put(entity.copy(title = title))
     }
 
-    /** 旧版存在 SharedPreferences 的批次一次性搬进 Room（搬完清掉旧键，避免重复）。 */
-    private suspend fun migrateLegacyIfNeeded(context: Context, dao: ImportBatchDao) {
+    /** 只补缺失批次，保留已改过的标题。事务提交后再清空旧记录，中断后可安全重试。 */
+    internal suspend fun migrateLegacyIfNeeded(context: Context, db: AppDatabase) {
         val prefs = TransferPrefs.get(context)
-        val json = prefs.importBatchesJson ?: return
-        if (json.isBlank()) return
-        val parsed: List<ImportBatch>? = try {
-            val type = object : com.google.gson.reflect.TypeToken<List<ImportBatch>>() {}.type
-            gson.fromJson(json, type)
-        } catch (e: Exception) {
-            null
+        val json = try {
+            prefs.importBatchesJson
+        } catch (_: ClassCastException) {
+            return
         }
-        parsed?.forEach { batch ->
-            if (dao.find(batch.id) == null) dao.put(batch.toEntity())
+        if (json.isNullOrBlank()) return
+        val batches = decodeLegacy(json) ?: return
+        db.withTransaction {
+            if (prefs.importBatchesJson != json) return@withTransaction
+            val dao = db.importBatchDao()
+            for (batch in batches) {
+                if (dao.find(batch.id) == null) dao.put(batch)
+            }
         }
-        prefs.importBatchesJson = null
+        if (prefs.importBatchesJson == json) prefs.importBatchesJson = null
     }
 
-    private fun ImportBatch.toEntity() = com.oentap.ledger.data.entity.ImportBatchEntity(
+    /** 整批校验后才开始写库，损坏的 JSON 留在原处。 */
+    internal fun decodeLegacy(json: String): List<ImportBatchEntity>? = try {
+        Gson().fromJson(json, Array<ImportBatch>::class.java)?.map { batch ->
+            require(batch.id.isNotBlank())
+            batch.toEntity()
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun ImportBatch.toEntity() = ImportBatchEntity(
         id = id,
         title = title,
-        sourceName = sourceName,
+        sourceName = ImportSource.normalizeName(sourceName),
         time = time,
         count = count,
         bookId = bookId,
         detailIds = detailIds.joinToString(",")
     )
 
-    private fun com.oentap.ledger.data.entity.ImportBatchEntity.toModel() = ImportBatch(
+    private fun ImportBatchEntity.toModel() = ImportBatch(
         id = id,
         title = title,
-        sourceName = sourceName,
+        sourceName = ImportSource.normalizeName(sourceName),
         time = time,
         count = count,
         bookId = bookId,

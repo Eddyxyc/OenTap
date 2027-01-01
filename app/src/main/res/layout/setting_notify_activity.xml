@@ -13,7 +13,7 @@
         <com.oentap.ledger.widget.CommonSettingSwitch android:id="@id/layout_notify_create"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 app:cs_click_layout="false" app:cs_sub_title="20:00" app:cs_title="@string/setting_notify_create"
-                app:cs_icon="@drawable/ot_edit" app:icon_tint="@color/settings_blue" />
+                app:cs_icon="@drawable/ot_edit" app:icon_tint="?attr/colorPrimary" />
         <com.oentap.ledger.widget.CommonSettingSwitch android:id="@id/switch_notify_credit"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 app:cs_click_layout="false" app:cs_sub_title="6:00" app:cs_title="@string/setting_notify_credit"

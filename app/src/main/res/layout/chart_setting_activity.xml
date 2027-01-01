@@ -14,7 +14,7 @@
         <com.oentap.ledger.widget.CommonSettingTextView android:id="@id/tv_month_start"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 app:sub_title_text="@string/setting_month_start_sub" app:title_text="@string/setting_month_start"
-                app:icon_src="@drawable/ot_calendar" app:icon_tint="@color/settings_blue" />
+                app:icon_src="@drawable/ot_calendar" app:icon_tint="?attr/colorPrimary" />
         <com.oentap.ledger.widget.CommonSettingTextView android:id="@id/tv_week_start"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 app:sub_title_text="@string/setting_week_start_sub" app:title_text="@string/setting_week_start"

@@ -59,7 +59,7 @@ internal object ExtraRounding {
 // ---------------- 币种 ----------------
 
 /**
- * 币种换算快照，复刻原版 com.cxincx.xxjz.setting.currency.c：
+ * 币种换算快照。
  * 库里 [CurrencyEntity.rate] 是「相对本位币的汇率」，净汇率 = rate / 账本本位币 rate。
  */
 internal class CurrencySnapshot(

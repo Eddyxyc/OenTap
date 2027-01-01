@@ -34,7 +34,7 @@ data class AccountRow(
 )
 
 /**
- * 账户分组，对应原版 com.cxincx.xxjz.account.vm.j：
+ * 账户分组：
  * d=type、c=name、b=展开、e=分组金额（只累加计入净资产的账户）。
  */
 class AccountGroup(
@@ -48,7 +48,7 @@ class AccountGroup(
     val count: Int get() = rows.size
 }
 
-/** 净资产汇总，对应原版 com.cxincx.xxjz.account.vm.k：a=总资产、b=总负债、c=净资产。 */
+/** 净资产汇总：a=总资产、b=总负债、c=净资产。 */
 data class AccountSummary(
     val total: Double = 0.0,
     val debt: Double = 0.0,
@@ -59,7 +59,7 @@ data class AccountSummary(
     val bxAmount: Double = 0.0
 )
 
-/** 新增账户时的类型条目，对应原版 com.cxincx.xxjz.account.t0。 */
+/** 新增账户时的类型条目。 */
 data class AccountTypeItem(
     val type: Int,
     val name: String,

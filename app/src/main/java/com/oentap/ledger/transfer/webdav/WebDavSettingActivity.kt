@@ -163,17 +163,23 @@ class WebDavSettingActivity : GlassPage() {
         error = null
         lifecycleScope.launch {
             val connectionError = withContext(Dispatchers.IO) { tryConnect(config) }
+            if (isFinishing || isDestroyed) return@launch
+            if (connectionError != null) {
+                busy = false
+                error = connectionError
+                return@launch
+            }
+            val saved = withContext(Dispatchers.IO) { WebDavConfig.save(this@WebDavSettingActivity, config) }
             busy = false
             if (isFinishing || isDestroyed) return@launch
-            if (connectionError == null) {
-                WebDavConfig.save(this@WebDavSettingActivity, config)
-                Toast.makeText(this@WebDavSettingActivity,
-                    getString(R.string.backup_web_login_save_success), Toast.LENGTH_SHORT).show()
-                setResult(RESULT_OK)
-                finish()
-            } else {
-                error = connectionError
+            if (!saved) {
+                error = "云盘配置保存失败，请稍后重试。"
+                return@launch
             }
+            Toast.makeText(this@WebDavSettingActivity,
+                getString(R.string.backup_web_login_save_success), Toast.LENGTH_SHORT).show()
+            setResult(RESULT_OK)
+            finish()
         }
     }
 

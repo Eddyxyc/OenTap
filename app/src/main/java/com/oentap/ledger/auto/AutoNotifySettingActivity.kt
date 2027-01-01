@@ -41,8 +41,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 常驻通知设置（原版 com.cxincx.xxjz.setting.AutoNotifySettingActivity，
- * 布局 setting_auto_notify_activity.xml）。
+ * 常驻通知设置。
  *
  * 「数据一/数据二」与原版一致：先选 R.array.auto_notify_type2 的 4 项
  * （显示统计数据 / 显示账户余额 / 今日支付推荐 / 不显示），

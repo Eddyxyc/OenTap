@@ -7,7 +7,7 @@ import com.oentap.ledger.core.base.XxSettingActivity
 import com.oentap.ledger.databinding.SettingLinkActivityBinding
 
 /**
- * 关联设置（原版 com.cxincx.xxjz.setting.LinkSettingActivity，布局 setting_link_activity.xml）。
+ * 关联设置。
  *
  * 原版只有一个开关：优先查看关联明细（x9.d.g0 / AppConfig click_detail_to_link）。
  */

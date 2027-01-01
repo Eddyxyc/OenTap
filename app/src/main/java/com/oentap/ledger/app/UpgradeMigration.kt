@@ -7,16 +7,19 @@ import com.oentap.ledger.auto.data.AutoSettings
 import com.oentap.ledger.core.Settings
 import com.oentap.ledger.data.AppDatabase
 import com.oentap.ledger.setting.NotifyReminder
+import com.oentap.ledger.transfer.backup.BackupScheduler
+import com.oentap.ledger.transfer.import.ImportBatchStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** 同包名覆盖升级。原库、偏好和 Keystore 均原位使用，版本标记只属于本机。 */
+/** 数据库和偏好在首次打开前迁移，这里处理依赖账本内容的设置和系统任务。 */
 internal object UpgradeMigration {
     private const val PREFS = "oentap_upgrade"
     private const val VERSION_KEY = "storage_version"
-    private const val VERSION = 1
+    private const val VERSION = 2
     private val lock = Mutex()
 
     suspend fun runIfNeeded(context: Context) = withContext(Dispatchers.IO) {
@@ -26,8 +29,18 @@ internal object UpgradeMigration {
             if (state.getInt(VERSION_KEY, 0) >= VERSION) return@withLock
 
             // 首装时 Application 可能先于启动页读到空库，等默认账本建好再重试。
-            if (!repairSelections(app, AppDatabase.get(app))) return@withLock
-            NotifyReminder.sync(app)
+            val db = AppDatabase.get(app)
+            if (!repairSelections(app, db)) return@withLock
+            ImportBatchStore.migrateLegacyIfNeeded(app, db)
+            try {
+                NotifyReminder.migrate(app)
+                BackupScheduler.migrate(app)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("UpgradeMigration", "定时任务将在下次启动重试迁移", e)
+                return@withLock
+            }
             AppWidgetRefresher.refresh(app)
             check(state.edit().putInt(VERSION_KEY, VERSION).commit())
         }

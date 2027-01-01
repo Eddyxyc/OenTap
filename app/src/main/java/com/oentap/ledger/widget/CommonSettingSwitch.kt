@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.AbstractComposeView
 import com.oentap.ledger.R
+import com.oentap.ledger.core.ThemeAccent
 import com.oentap.ledger.ui.LedgerTheme
 import com.oentap.ledger.ui.MenuGlyph
 import com.oentap.ledger.ui.showLedgerMessage
@@ -39,7 +40,7 @@ class CommonSettingSwitch @JvmOverloads constructor(
         title = a.getString(R.styleable.CommonSettingSwitch_cs_title).orEmpty()
         summary = a.getString(R.styleable.CommonSettingSwitch_cs_sub_title)
         icon = a.getResourceId(R.styleable.CommonSettingSwitch_cs_icon, 0)
-        tint = Color(a.getColor(R.styleable.CommonSettingSwitch_icon_tint, context.getColor(R.color.settings_blue)))
+        tint = Color(a.getColor(R.styleable.CommonSettingSwitch_icon_tint, ThemeAccent.primary(context)))
         toggleRow = a.getBoolean(R.styleable.CommonSettingSwitch_cs_click_layout, true)
         toggleSwitch = a.getBoolean(R.styleable.CommonSettingSwitch_cs_switch_clickable, true)
         val tip = a.getString(R.styleable.CommonSettingSwitch_cs_tip_text)

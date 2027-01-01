@@ -10,7 +10,7 @@ import java.util.Locale
 /**
  * 币种模块共用逻辑（CurrencyManageActivity / CurrencyEditActivity）。
  *
- * 汇率口径与原版一致（com.cxincx.xxjz.setting.currency.c / CurrencyEntity.f）：
+ * 汇率口径由 CurrencyEntity.rate 决定。
  * - 数据库里的 [CurrencyEntity.rate] 是「相对本位币」的汇率；
  * - 界面展示的净汇率 = rate / 账本本位币的 rate（本位币为人民币 id=0 时就是 rate 本身）。
  */

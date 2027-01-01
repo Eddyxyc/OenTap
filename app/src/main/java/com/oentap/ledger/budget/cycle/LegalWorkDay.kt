@@ -7,7 +7,6 @@ import java.util.Calendar
 /**
  * 法定节假日与调休上班日（原版 `setting/cycle/vm/LegalWorkDayConfig`）。
  *
- * 原版从服务端下发 / 本地缓存读取：`com.cxincx.xxjz.utils.a.b(LegalWorkDayConfig.class, d3.b.c("legal_work"))`，
  * JSON 形如 `{"holiday":["2026-01-01","2026-02-17"],"work":["2026-02-14"]}`
  * （假期列表 + 调休上班列表，日期都是 `yyyy-MM-dd`）。
  *

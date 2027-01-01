@@ -13,7 +13,7 @@
         <com.oentap.ledger.widget.CommonSettingTextView android:id="@id/tv_sort_type"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 app:title_text="@string/account_sort_manage_type"
-                app:icon_src="@drawable/ot_layers" app:icon_tint="@color/settings_blue" />
+                app:icon_src="@drawable/ot_layers" app:icon_tint="?attr/colorPrimary" />
         <com.oentap.ledger.widget.CommonSettingTextView android:id="@id/tv_sort"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 app:title_text="自定义账户顺序"

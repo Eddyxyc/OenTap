@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -54,13 +55,13 @@ class RecycleTypeActivity : GlassPage() {
         Page(getString(R.string.menu_recycle)) {
             item {
                 Card(Modifier.padding(12.dp)) {
-                    Entry(R.string.book, R.drawable.ot_book, R.color.settings_blue, counts?.get(2)) {
+                    Entry(R.string.book, R.drawable.ot_book, MiuixTheme.colorScheme.primary, counts?.get(2)) {
                         RecycleForBookActivity.start(this@RecycleTypeActivity)
                     }
-                    Entry(R.string.menu_account, R.drawable.ot_wallet, R.color.settings_teal, counts?.get(0)) {
+                    Entry(R.string.menu_account, R.drawable.ot_wallet, colorResource(R.color.settings_teal), counts?.get(0)) {
                         RecycleForAccountActivity.start(this@RecycleTypeActivity)
                     }
-                    Entry(R.string.new_detail_label, R.drawable.ot_receipt, R.color.settings_iris, counts?.get(1),
+                    Entry(R.string.new_detail_label, R.drawable.ot_receipt, colorResource(R.color.settings_iris), counts?.get(1),
                         summary = bookName?.let { "当前账本 · $it" }) {
                         RecycleActivity.start(this@RecycleTypeActivity)
                     }
@@ -72,10 +73,10 @@ class RecycleTypeActivity : GlassPage() {
     }
 
     @Composable
-    private fun Entry(title: Int, icon: Int, accent: Int, count: Long?, summary: String? = null, open: () -> Unit) {
+    private fun Entry(title: Int, icon: Int, accent: Color, count: Long?, summary: String? = null, open: () -> Unit) {
         val colors = MiuixTheme.colorScheme
-        val tint = if (count != null && count > 0) colorResource(R.color.md_theme_primary) else colors.onSurfaceVariantSummary
-        ArrowPreference(title = getString(title), summary = summary, startAction = { MenuGlyph(icon, colorResource(accent)) },
+        val tint = if (count != null && count > 0) colors.primary else colors.onSurfaceVariantSummary
+        ArrowPreference(title = getString(title), summary = summary, startAction = { MenuGlyph(icon, accent) },
             endActions = {
                 if (count != null) Text(count.toString(), Modifier.padding(end = 6.dp)
                     .background(tint.copy(alpha = .10f), CircleShape).padding(horizontal = 10.dp, vertical = 3.dp),

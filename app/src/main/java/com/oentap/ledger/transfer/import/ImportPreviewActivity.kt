@@ -14,7 +14,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
@@ -157,7 +156,7 @@ class ImportPreviewActivity : GlassPage() {
                     Card(Modifier.padding(top = 12.dp)) {
                         ArrowPreference(title = getString(R.string.import_type_dialog_to), endActions = {
                             Text(choice?.label ?: "选择分类", Modifier.widthIn(max = 160.dp).padding(end = 6.dp),
-                                color = colorResource(R.color.md_theme_primary), fontSize = 16.sp)
+                                color = MiuixTheme.colorScheme.primary, fontSize = 16.sp)
                         }, onClick = {
                             chooseOne("选择分类", labels, picked) { picked = it }
                         })

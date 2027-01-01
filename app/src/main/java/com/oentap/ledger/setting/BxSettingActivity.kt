@@ -11,7 +11,7 @@ import com.oentap.ledger.databinding.SettingBxActivityBinding
 import kotlinx.coroutines.launch
 
 /**
- * 报销设置（原版 com.cxincx.xxjz.setting.BxSettingActivity，布局 setting_bx_activity.xml）。
+ * 报销设置。
  *
  * 原版两个开关都写账本级 ConfigEntity（bxNotInclude / bxNotShow 取反），
  * 这里同时写 Settings 与 config 表：Settings 供界面即时读取，config 表与原版字段对齐。

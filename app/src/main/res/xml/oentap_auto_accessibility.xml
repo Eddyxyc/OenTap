@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  一点记自动记账无障碍服务配置。
+  一点记自动记账服务配置。
 
   说明：
   - 只监听 packageNames 里的应用（运行时由一点记的 AutoAccessibilityService.onServiceConnected 设置）；

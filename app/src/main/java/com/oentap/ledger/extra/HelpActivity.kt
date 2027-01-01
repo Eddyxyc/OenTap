@@ -1,23 +1,11 @@
 package com.oentap.ledger.extra
 
-import com.oentap.ledger.ui.showLedgerMessage
-import com.oentap.ledger.ui.LedgerAction
-import com.oentap.ledger.ui.showLedgerActions
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.view.Menu
-import android.view.MenuItem
-import com.oentap.ledger.R
 
-/**
- * 帮助与反馈（原版 setting/HelpActivity，继承 CommonWebViewActivity）。
- *
- * 默认打开 assets/support/index.html（内置帮助手册）；
- * 菜单 activity_menu_help 的「反馈」弹反馈渠道弹窗（微信公众号 / 酷安社区）。
- */
+/** 内置使用手册的文章详情。 */
 class HelpActivity : CommonWebViewActivity() {
-
 
     override fun initView(savedInstanceState: Bundle?) {
         super.initView(savedInstanceState)
@@ -26,46 +14,9 @@ class HelpActivity : CommonWebViewActivity() {
         binding.webView.requestFocus()
     }
 
-    override fun inflateExtraMenu(menu: Menu) {
-        menuInflater.inflate(R.menu.activity_menu_help, menu)
-    }
-
-    override fun onHistoryChanged() {
-        super.onHistoryChanged()
-        // 原版 onCloseBtnUpdate：能后退（显示关闭按钮）时把「反馈」收进溢出菜单
-        val feedback = toolbar.menu.findItem(R.id.action_feedback) ?: return
-        val asAction = if (menuClose?.isVisible == true) MenuItem.SHOW_AS_ACTION_NEVER
-        else MenuItem.SHOW_AS_ACTION_ALWAYS
-        feedback.setShowAsAction(asAction)
-    }
-
-    override fun onExtraMenuItem(item: MenuItem): Boolean {
-        if (item.itemId == R.id.action_feedback) {
-            showFeedbackDialog()
-            return true
-        }
-        return false
-    }
-
-    override fun displayTitle(raw: String): String {
-        val suffix = TITLE_SUFFIX
-        return raw.substringAfter(suffix)
-    }
-
-    private fun showFeedbackDialog() {
-        showLedgerActions(getString(R.string.setting_feedback_title), listOf(
-            LedgerAction(getString(R.string.setting_feedback_wx), R.drawable.ot_chat) {
-                showLedgerMessage(getText(R.string.setting_feedback_wx), getText(R.string.setting_feedback_wx_info))
-            },
-            LedgerAction(getString(R.string.setting_feedback_coolapk), R.drawable.ot_globe) {
-                showLedgerMessage(getText(R.string.setting_feedback_coolapk_no_install_title),
-                    getText(R.string.setting_feedback_coolapk_no_install_msg))
-            }
-        ))
-    }
+    override fun displayTitle(raw: String): String = raw.substringBeforeLast(" · ")
 
     companion object {
-        private const val TITLE_SUFFIX = " · "
         /** 从侧栏和关于页打开一点记的使用帮助。 */
         fun start(context: Context) {
             val intent = Intent(context, LedgerHelpActivity::class.java)

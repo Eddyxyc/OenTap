@@ -5,10 +5,10 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
-import androidx.core.content.ContextCompat
-import com.oentap.ledger.R
+import com.oentap.ledger.core.ThemeAccent
 import com.oentap.ledger.core.util.CategoryIcon
 import com.oentap.ledger.core.util.CategoryIconBinder
+import com.oentap.ledger.core.widget.WidgetUtils
 import com.oentap.ledger.databinding.DetialTypeGridItemBinding
 
 internal fun categoryColumns(context: android.content.Context): Int {
@@ -21,12 +21,12 @@ private fun DetialTypeGridItemBinding.showCategory(item: CommonTypeItem, selecte
     root.isActivated = selected
     root.isSelected = selected
     tvName.text = item.displayName
-    tvName.setTextColor(ContextCompat.getColor(context,
-        if (selected) R.color.md_theme_onPrimary else R.color.md_theme_onSurface))
+    val textColor = if (selected) ThemeAccent.onPrimary(context) else WidgetUtils.colorOnSurface(context)
+    tvName.setTextColor(textColor)
     val icon = CategoryIcon.ofOrNull(item.icon) ?: CategoryIcon.ofSubItem(item.displayName)
     if (!CategoryIconBinder.bind(imgIcon, item.icon, icon)) {
-        val tint = if (selected) R.color.md_theme_onPrimary else R.color.md_theme_primary
-        imgIcon.imageTintList = ColorStateList.valueOf(ContextCompat.getColor(context, tint))
+        val tint = if (selected) textColor else ThemeAccent.primary(context)
+        imgIcon.imageTintList = ColorStateList.valueOf(tint)
     }
 }
 

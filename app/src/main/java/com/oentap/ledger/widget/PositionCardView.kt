@@ -9,7 +9,7 @@ import com.oentap.ledger.R
 import com.oentap.ledger.core.widget.WidgetUtils
 
 /**
- * 按列表位置决定圆角的卡片（原版 com.cxincx.xxjz.widget.PositionCardView）。
+ * 按列表位置决定圆角的卡片。
  *
  * 列表里连续卡片拼在一起时：顶部卡片只圆上面两角、中间卡片四角全小、
  * 底部卡片只圆下面两角、单张卡片四角全圆。

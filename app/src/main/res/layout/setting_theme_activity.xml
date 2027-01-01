@@ -5,8 +5,10 @@
     <LinearLayout style="@style/OenTapSettingsGroup">
         <com.oentap.ledger.widget.CommonSettingSwitch android:id="@id/ckb_theme"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
-                app:cs_sub_title="跟随系统主题自动切换应用配色" app:cs_title="动态主题"
+                app:cs_sub_title="根据系统壁纸自动取色" app:cs_title="动态主题"
                 app:cs_icon="@drawable/ot_palette" app:icon_tint="@color/settings_coral" />
+        <androidx.compose.ui.platform.ComposeView android:id="@+id/theme_accent"
+                android:layout_width="match_parent" android:layout_height="wrap_content" />
         <com.oentap.ledger.widget.CommonSettingTextView android:id="@id/tv_dark"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 app:title_text="@string/setting_theme_dark" app:value_text="@string/setting_theme_dark_system"

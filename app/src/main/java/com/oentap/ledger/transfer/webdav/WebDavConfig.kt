@@ -3,6 +3,7 @@ package com.oentap.ledger.transfer.webdav
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
+import com.oentap.ledger.app.LegacyNames
 
 /**
  * WebDAV（坚果云 / 群晖 / Nextcloud …）配置。
@@ -68,139 +69,178 @@ data class WebDavConfig(
             return if (core.isEmpty()) "/" else "/$core"
         }
 
-        fun load(context: Context): WebDavConfig {
-            val prefs = SecureStore.prefs(context)
-            return WebDavConfig(
-                url = prefs.getString(KEY_URL, "") ?: "",
-                username = prefs.getString(KEY_USERNAME, "") ?: "",
-                password = SecureStore.readSecret(context, KEY_PASSWORD),
-                path = prefs.getString(KEY_PATH, DEFAULT_PATH) ?: DEFAULT_PATH
+        fun load(context: Context): WebDavConfig = SecureStore.load(context.applicationContext)
+
+        fun migrateLegacy(context: Context) = SecureStore.migrateLegacy(context.applicationContext)
+
+        fun save(context: Context, config: WebDavConfig): Boolean = SecureStore.save(
+            context.applicationContext,
+            config.copy(
+                url = config.normalizedUrl(),
+                username = config.username.trim(),
+                path = normalizePath(config.path)
             )
-        }
+        )
 
-        fun save(context: Context, config: WebDavConfig) {
-            val prefs = SecureStore.prefs(context)
-            prefs.edit()
-                .putString(KEY_URL, config.normalizedUrl())
-                .putString(KEY_USERNAME, config.username.trim())
-                .putString(KEY_PATH, normalizePath(config.path))
-                .apply()
-            SecureStore.writeSecret(context, KEY_PASSWORD, config.password)
-        }
-
-        fun clear(context: Context) {
-            SecureStore.prefs(context).edit().clear().apply()
-        }
-
-        private const val KEY_URL = "url"
-        private const val KEY_USERNAME = "username"
-        private const val KEY_PASSWORD = "password"
-        private const val KEY_PATH = "path"
+        fun clear(context: Context) = SecureStore.clear(context.applicationContext)
     }
 }
 
-/**
- * 凭据存储：EncryptedSharedPreferences 优先，失败时退回普通 SP + AES/GCM 加密的密码。
- */
-object SecureStore {
+/** AndroidX 使用偏好文件名作为关联数据。迁移时用原文件名读取，再通过新存储写入。 */
+private object SecureStore {
+    private const val FILE = "oentap_webdav"
+    private val previousFile = LegacyNames.previous(FILE)
+    private const val KEY_URL = "url"
+    private const val KEY_USERNAME = "username"
+    private const val KEY_PASSWORD = "password"
+    private const val KEY_PATH = "path"
 
-    private const val FILE = "xxjz_webdav"
+    private class Store(val prefs: SharedPreferences, val encrypted: Boolean) {
+        fun read(previous: Boolean = false): WebDavConfig? {
+            if (!prefs.contains(KEY_URL) && !prefs.contains(KEY_PASSWORD)) return null
+            val password = prefs.getString(KEY_PASSWORD, "").orEmpty()
+            return WebDavConfig(
+                url = prefs.getString(KEY_URL, "").orEmpty(),
+                username = prefs.getString(KEY_USERNAME, "").orEmpty(),
+                password = if (encrypted) password else CryptoUtils.decrypt(password, previous),
+                path = prefs.getString(KEY_PATH, null) ?: WebDavConfig.DEFAULT_PATH
+            )
+        }
 
-    @Volatile
-    private var cached: SharedPreferences? = null
-
-    @Volatile
-    private var encrypted: Boolean = false
-
-    fun prefs(context: Context): SharedPreferences {
-        cached?.let { return it }
-        synchronized(this) {
-            cached?.let { return it }
-            val app = context.applicationContext
-            val value = try {
-                val masterKey = androidx.security.crypto.MasterKey.Builder(app)
-                    .setKeyScheme(androidx.security.crypto.MasterKey.KeyScheme.AES256_GCM)
-                    .build()
-                val shared = androidx.security.crypto.EncryptedSharedPreferences.create(
-                    app,
-                    FILE,
-                    masterKey,
-                    androidx.security.crypto.EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                    androidx.security.crypto.EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-                )
-                encrypted = true
-                shared
-            } catch (t: Throwable) {
-                encrypted = false
-                app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-            }
-            cached = value
-            return value
+        fun write(config: WebDavConfig): Boolean {
+            val password = if (encrypted) config.password else CryptoUtils.encrypt(config.password)
+            val committed = prefs.edit()
+                .putString(KEY_URL, config.url)
+                .putString(KEY_USERNAME, config.username)
+                .putString(KEY_PATH, config.path)
+                .putString(KEY_PASSWORD, password)
+                .commit()
+            return committed && read() == config
         }
     }
 
-    fun readSecret(context: Context, key: String): String {
-        val raw = prefs(context).getString(key, "") ?: return ""
-        if (encrypted) return raw
-        return CryptoUtils.decrypt(raw) ?: ""
+    private var current: Store? = null
+
+    private fun open(app: Context, name: String, create: Boolean): Store? {
+        if (name == FILE) current?.let { return it }
+        val raw = app.getSharedPreferences(name, Context.MODE_PRIVATE)
+        val empty = raw.all.isEmpty()
+        if (empty && !create) return null
+        // 旧降级存储有明文键名，不能用 AndroidX 的加密键名读取。
+        val store = if (raw.contains(KEY_PASSWORD) || raw.contains(KEY_URL)) {
+            Store(raw, encrypted = false)
+        } else try {
+            val master = androidx.security.crypto.MasterKey.Builder(app)
+                .setKeyScheme(androidx.security.crypto.MasterKey.KeyScheme.AES256_GCM)
+                .build()
+            val prefs = androidx.security.crypto.EncryptedSharedPreferences.create(
+                app, name, master,
+                androidx.security.crypto.EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                androidx.security.crypto.EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            )
+            Store(prefs, encrypted = true)
+        } catch (e: Exception) {
+            // 已有加密文件暂时无法打开时，保留原文件，待设备恢复后重试。
+            if (!empty) throw e
+            Store(raw, encrypted = false)
+        }
+        if (name == FILE) current = store
+        return store
     }
 
-    fun writeSecret(context: Context, key: String, value: String) {
-        val stored = if (encrypted) value else CryptoUtils.encrypt(value)
-        prefs(context).edit().putString(key, stored).apply()
+    @Synchronized
+    fun load(app: Context): WebDavConfig = try {
+        open(app, FILE, create = false)?.read()
+            ?: open(app, previousFile, create = false)?.read(previous = true)
+            ?: WebDavConfig()
+    } catch (_: Exception) {
+        current = null
+        WebDavConfig()
+    }
+
+    /** 在启动的 IO 协程执行。上次写入后若被中断，以新配置为准，重新提交成功后再清理旧文件。 */
+    @Synchronized
+    fun migrateLegacy(app: Context) {
+        try {
+            val previous = open(app, previousFile, create = false) ?: return
+            val config = open(app, FILE, create = false)?.read() ?: previous.read(previous = true)
+            if (config == null) {
+                // 退出过的账号可能仅剩 AndroidX 的密钥集。
+                if (previous.prefs.all.isEmpty()) removePrevious(app)
+            } else if (config.isConfigured) {
+                save(app, config)
+            }
+        } catch (_: Exception) {
+            current = null
+        }
+    }
+
+    @Synchronized
+    fun save(app: Context, config: WebDavConfig): Boolean = try {
+        val saved = open(app, FILE, create = true)?.write(config) == true
+        if (saved) removePrevious(app)
+        saved
+    } catch (_: Exception) {
+        current = null
+        false
+    }
+
+    @Synchronized
+    fun clear(app: Context) {
+        if (!removePrevious(app)) return
+        current = null
+        app.deleteSharedPreferences(FILE)
+    }
+
+    private fun removePrevious(app: Context): Boolean {
+        if (!app.deleteSharedPreferences(previousFile)) return false
+        CryptoUtils.removePreviousKey()
+        return true
     }
 }
 
 /** Android Keystore 支撑的 AES/GCM 加解密（仅用于 EncryptedSharedPreferences 不可用时的降级路径）。 */
-object CryptoUtils {
+private object CryptoUtils {
 
-    private const val KEY_ALIAS = "xxjz_transfer_secret_key"
+    private const val KEY_ALIAS = "oentap_transfer_secret_key"
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
     private const val PREFIX = "gcm1:"
     private const val IV_LENGTH = 12
     private const val TAG_BITS = 128
 
+    private fun keyStore() = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+
     fun encrypt(plain: String): String {
         if (plain.isEmpty()) return ""
-        return try {
-            val cipher = javax.crypto.Cipher.getInstance(TRANSFORMATION)
-            cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, obtainKey())
-            val iv = cipher.iv
-            val data = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
-            val combined = ByteArray(iv.size + data.size)
-            System.arraycopy(iv, 0, combined, 0, iv.size)
-            System.arraycopy(data, 0, combined, iv.size, data.size)
-            PREFIX + android.util.Base64.encodeToString(combined, android.util.Base64.NO_WRAP)
-        } catch (t: Throwable) {
-            // 加密不可用时退化为空（调用方会把密码视为未配置，而不是明文落盘）
-            ""
-        }
+        val cipher = javax.crypto.Cipher.getInstance(TRANSFORMATION)
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, obtainKey())
+        val data = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+        return PREFIX + android.util.Base64.encodeToString(cipher.iv + data, android.util.Base64.NO_WRAP)
     }
 
-    fun decrypt(value: String): String? {
-        if (value.isEmpty()) return ""
+    fun decrypt(value: String, previous: Boolean): String {
         if (!value.startsWith(PREFIX)) return value
-        return try {
-            val combined = android.util.Base64.decode(value.substring(PREFIX.length), android.util.Base64.NO_WRAP)
-            if (combined.size <= IV_LENGTH) return null
-            val iv = combined.copyOfRange(0, IV_LENGTH)
-            val data = combined.copyOfRange(IV_LENGTH, combined.size)
-            val cipher = javax.crypto.Cipher.getInstance(TRANSFORMATION)
-            cipher.init(
-                javax.crypto.Cipher.DECRYPT_MODE,
-                obtainKey(),
-                javax.crypto.spec.GCMParameterSpec(TAG_BITS, iv)
-            )
-            String(cipher.doFinal(data), Charsets.UTF_8)
-        } catch (t: Throwable) {
-            null
+        // 读取时仅查找原密钥，设备暂时无法访问时交由上层重试。
+        val alias = if (previous) LegacyNames.previous(KEY_ALIAS) else KEY_ALIAS
+        val key = checkNotNull(keyStore().getKey(alias, null))
+        val combined = android.util.Base64.decode(value.substring(PREFIX.length), android.util.Base64.NO_WRAP)
+        require(combined.size > IV_LENGTH)
+        val cipher = javax.crypto.Cipher.getInstance(TRANSFORMATION)
+        val params = javax.crypto.spec.GCMParameterSpec(TAG_BITS, combined, 0, IV_LENGTH)
+        cipher.init(javax.crypto.Cipher.DECRYPT_MODE, key, params)
+        return String(cipher.doFinal(combined, IV_LENGTH, combined.size - IV_LENGTH), Charsets.UTF_8)
+    }
+
+    fun removePreviousKey() {
+        try {
+            keyStore().deleteEntry(LegacyNames.previous(KEY_ALIAS))
+        } catch (_: Exception) {
+            // 旧别名仅用于降级存储。保留 AndroidX 共用的主密钥。
         }
     }
 
     private fun obtainKey(): javax.crypto.SecretKey {
-        val keyStore = java.security.KeyStore.getInstance("AndroidKeyStore")
-        keyStore.load(null)
-        val existing = keyStore.getEntry(KEY_ALIAS, null)
+        val existing = keyStore().getEntry(KEY_ALIAS, null)
         if (existing is java.security.KeyStore.SecretKeyEntry) {
             return existing.secretKey
         }

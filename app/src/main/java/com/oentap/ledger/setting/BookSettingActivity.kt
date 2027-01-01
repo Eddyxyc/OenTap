@@ -50,7 +50,7 @@ class BookSettingActivity : GlassPage() {
     @Composable
     override fun Content() {
         val group = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)
-        val blue = Color(0xFF2975F4)
+        val accent = MiuixTheme.colorScheme.primary
         val iris = Color(0xFF7764DF)
         val teal = Color(0xFF0DA38B)
         val coral = Color(0xFFEB704F)
@@ -62,7 +62,7 @@ class BookSettingActivity : GlassPage() {
                 Card(group) {
                     Entry("支出", R.drawable.ot_expense, coral, counts.categories[0]) { openCategory(0) }
                     Entry("收入", R.drawable.ot_income, teal, counts.categories[1]) { openCategory(1) }
-                    Entry("转账", R.drawable.ot_swap, blue, counts.categories[2]) { openCategory(2) }
+                    Entry("转账", R.drawable.ot_swap, accent, counts.categories[2]) { openCategory(2) }
                     Entry("借贷", R.drawable.ot_loan, iris, counts.categories[3]) { openCategory(3) }
                     Entry("系统", R.drawable.ot_grid, slate, counts.categories[4]) { openCategory(4) }
                 }
@@ -74,7 +74,7 @@ class BookSettingActivity : GlassPage() {
                         if (settings.showTag) Entry("标签", R.drawable.ot_tag, iris, counts.tags) {
                             startActivity(TagManageActivity.create(this@BookSettingActivity, bookId))
                         }
-                        if (settings.showMember) Entry("角色", R.drawable.ic_member_outline, blue, counts.members) {
+                        if (settings.showMember) Entry("角色", R.drawable.ic_member_outline, accent, counts.members) {
                             startActivity(MemberManageActivity.create(this@BookSettingActivity, bookId))
                         }
                         if (settings.showShop) Entry("商家", R.drawable.ot_store, teal, counts.shops) {

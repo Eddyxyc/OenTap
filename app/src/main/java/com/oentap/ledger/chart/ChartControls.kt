@@ -18,7 +18,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -145,7 +144,7 @@ internal fun ChartListWithPeriodBar(
     val colors = MiuixTheme.colorScheme
     val surface = colors.surfaceContainer.copy(alpha = if (isRenderEffectSupported()) .76f else .97f)
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(colorResource(R.color.md_theme_background))) {
+        Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(colors.surface)) {
             AndroidView(factory = { content }, modifier = Modifier.fillMaxSize().statusBarsPadding())
         }
         Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()

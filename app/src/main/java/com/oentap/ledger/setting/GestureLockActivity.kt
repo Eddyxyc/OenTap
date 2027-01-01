@@ -15,7 +15,7 @@ import com.oentap.ledger.core.base.GlassViewActivity
 import com.oentap.ledger.databinding.SettingLockActivityBinding
 
 /**
- * 手势密码设置 / 校验（原版 com.cxincx.xxjz.setting.lock.LockActivity，布局 setting_lock_activity.xml）。
+ * 手势密码设置 / 校验。
  *
  * 原版行为：
  * - 校验态（MODE_VERIFY）：标题「请验证手势密码」；「记一笔」按钮仅在「未解锁时允许快捷记账」时显示，

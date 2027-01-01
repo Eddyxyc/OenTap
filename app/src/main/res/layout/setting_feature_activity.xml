@@ -5,7 +5,7 @@
         <com.oentap.ledger.widget.CommonSettingSwitch android:id="@id/switch_budget"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 app:cs_title="@string/budget_label"
-                app:cs_icon="@drawable/ot_pie" app:icon_tint="@color/settings_blue" />
+                app:cs_icon="@drawable/ot_pie" app:icon_tint="?attr/colorPrimary" />
         <com.oentap.ledger.widget.CommonSettingSwitch android:id="@id/switch_tag"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 app:cs_title="@string/detail_tag"
@@ -21,7 +21,7 @@
         <com.oentap.ledger.widget.CommonSettingSwitch android:id="@id/switch_book"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 app:cs_title="@string/vip_text_book"
-                app:cs_icon="@drawable/ot_book" app:icon_tint="@color/settings_blue" />
+                app:cs_icon="@drawable/ot_book" app:icon_tint="?attr/colorPrimary" />
         <com.oentap.ledger.widget.CommonSettingSwitch android:id="@id/switch_currency"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 app:cs_title="@string/currency_title"

@@ -10,7 +10,7 @@ import com.oentap.ledger.extra.ChartHomeSettingActivity
 import com.oentap.ledger.ui.chooseOne
 
 /**
- * 报表与统计（原版 com.cxincx.xxjz.setting.SettingChartActivity，布局 chart_setting_activity.xml）。
+ * 报表与统计。
  *
  * 原版 initView：自定义报表首页入口 + 每月起始日 / 每周起始日两个条目列表；
  * 报表首页改动后返回当前页会刷新两项文案（原版 EventBus，这里 onResume 同步）。

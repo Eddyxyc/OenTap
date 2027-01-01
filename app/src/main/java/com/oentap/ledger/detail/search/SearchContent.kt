@@ -20,7 +20,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -69,7 +68,7 @@ internal fun SearchField(
 
 @Composable
 internal fun ActiveFilter(label: String, edit: () -> Unit, clear: () -> Unit) {
-    val tint = colorResource(R.color.md_theme_primary)
+    val tint = MiuixTheme.colorScheme.primary
     Row(Modifier.fillMaxWidth().padding(horizontal = dimensionResource(R.dimen.content_margin))
         .padding(bottom = 10.dp).clip(RoundedCornerShape(16.dp)).background(tint.copy(.10f)),
         verticalAlignment = Alignment.CenterVertically) {

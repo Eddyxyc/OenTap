@@ -5,7 +5,6 @@ import android.os.Bundle
 import android.view.MenuItem
 import android.view.View
 import androidx.activity.OnBackPressedCallback
-import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
 import androidx.fragment.app.Fragment
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -14,7 +13,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
  * 全部页面的根基类，生命周期顺序与调用点对齐原版 BaseActivity：
  * initTheme -> initContentView -> initStatusBar -> initView -> initActionBar。
  */
-abstract class BaseActivity : AppCompatActivity() {
+abstract class BaseActivity : ThemedActivity() {
 
     override fun attachBaseContext(newBase: android.content.Context) {
         super.attachBaseContext(com.oentap.ledger.core.util.FontScaleHelper.wrap(newBase))
@@ -52,11 +51,6 @@ abstract class BaseActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
-            com.oentap.ledger.core.Settings.get(this).dynamicTheme
-        ) {
-            com.google.android.material.color.DynamicColors.applyToActivityIfAvailable(this)
-        }
         setupSystemBars()
         initTheme()
         initContentView()

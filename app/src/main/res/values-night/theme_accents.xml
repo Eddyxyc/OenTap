@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="OenTapAccent.Blue">
+        <item name="colorPrimary">@color/md_theme_primary</item>
+        <item name="colorOnPrimary">@color/md_theme_onPrimary</item>
+        <item name="colorPrimaryContainer">@color/md_theme_primaryContainer</item>
+        <item name="colorOnPrimaryContainer">@color/md_theme_onPrimaryContainer</item>
+    </style>
+
+    <style name="OenTapAccent.Teal">
+        <item name="colorPrimary">#60DCC1</item>
+        <item name="colorOnPrimary">#01382E</item>
+        <item name="colorPrimaryContainer">#005247</item>
+        <item name="colorOnPrimaryContainer">#A5F1DC</item>
+    </style>
+
+    <style name="OenTapAccent.Violet">
+        <item name="colorPrimary">#C9B5FF</item>
+        <item name="colorOnPrimary">#351477</item>
+        <item name="colorPrimaryContainer">#502C90</item>
+        <item name="colorOnPrimaryContainer">#EADBFF</item>
+    </style>
+
+    <style name="OenTapAccent.Orange">
+        <item name="colorPrimary">#FFB985</item>
+        <item name="colorOnPrimary">#562300</item>
+        <item name="colorPrimaryContainer">#773700</item>
+        <item name="colorOnPrimaryContainer">#FFDFC5</item>
+    </style>
+
+    <style name="OenTapAccent.Rose">
+        <item name="colorPrimary">#FFACCD</item>
+        <item name="colorOnPrimary">#5B0A34</item>
+        <item name="colorPrimaryContainer">#811A49</item>
+        <item name="colorOnPrimaryContainer">#FFDAE8</item>
+    </style>
+
+    <style name="OenTapAccent.Green">
+        <item name="colorPrimary">#A5D982</item>
+        <item name="colorOnPrimary">#1A3809</item>
+        <item name="colorPrimaryContainer">#30541E</item>
+        <item name="colorOnPrimaryContainer">#D3F6BB</item>
+    </style>
+</resources>

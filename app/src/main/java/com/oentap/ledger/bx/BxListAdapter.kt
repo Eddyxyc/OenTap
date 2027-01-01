@@ -27,6 +27,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.oentap.ledger.R
 import com.oentap.ledger.core.Settings
+import com.oentap.ledger.core.ThemeAccent
 import com.oentap.ledger.core.widget.WidgetUtils
 import com.oentap.ledger.data.entity.DetailEntity
 import com.oentap.ledger.databinding.DetailListItemBinding
@@ -225,9 +226,9 @@ class BxListAdapter(
             val left = BxFormat.groupTotalText(BxFormat.bxRemain(detail))
             binding.tvBx.text = context.getString(R.string.bx_wait) + " " + left
         }
-        val background = context.getColor(R.color.settings_card)
+        val background = WidgetUtils.colorSurfaceContainerLow(context)
         binding.root.setCardBackgroundColor(if (checked) {
-            ColorUtils.blendARGB(background, context.getColor(R.color.md_theme_primary), .14f)
+            ColorUtils.blendARGB(background, ThemeAccent.primary(context), .14f)
         } else background)
         binding.root.isSelected = checked
         binding.root.setOnClickListener {

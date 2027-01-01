@@ -10,7 +10,7 @@ import com.oentap.ledger.R
 import com.oentap.ledger.core.widget.WidgetUtils
 
 /**
- * "标题 + 值" 的选项卡片（原版 com.cxincx.xxjz.widget.CommonOptionTextView）。
+ * "标题 + 值" 的选项卡片。
  *
  * 属性：
  * - app:optionPosition     top / center / bottom / single / none（圆角形态，默认 single）

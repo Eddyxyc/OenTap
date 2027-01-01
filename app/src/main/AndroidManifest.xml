@@ -133,7 +133,7 @@
             </intent-filter>
             <meta-data
                 android:name="android.accessibilityservice"
-                android:resource="@xml/xxjz_auto_accessibility" />
+                android:resource="@xml/oentap_auto_accessibility" />
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="business" />
@@ -248,7 +248,7 @@
             <meta-data android:name="miuiWidgetTransitionAnimation" android:value="false" />
             <intent-filter>
                 <data android:host="${applicationId}" android:path="/setting/MiuiWidgetDataSettingActivity" android:scheme="oentap" />
-                <data android:host="${applicationId}" android:path="/setting/MiuiWidgetDataSettingActivity" android:scheme="xxjz" />
+                <data android:host="${applicationId}" android:path="/setting/MiuiWidgetDataSettingActivity" android:scheme="${legacyScheme}" />
                 <action android:name="android.intent.action.VIEW" />
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -258,7 +258,7 @@
             <meta-data android:name="miuiWidgetTransitionAnimation" android:value="false" />
             <intent-filter>
                 <data android:host="${applicationId}" android:path="/setting/MiuiWidgetDataSettingActivity2" android:scheme="oentap" />
-                <data android:host="${applicationId}" android:path="/setting/MiuiWidgetDataSettingActivity2" android:scheme="xxjz" />
+                <data android:host="${applicationId}" android:path="/setting/MiuiWidgetDataSettingActivity2" android:scheme="${legacyScheme}" />
                 <action android:name="android.intent.action.VIEW" />
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -298,7 +298,7 @@
         <activity android:name="com.oentap.ledger.extra.CommonlyTypeActivity" android:exported="false" android:screenOrientation="portrait" android:label="@string/detail_type_title" />
         <activity android:name="com.oentap.ledger.extra.CreditManageFeeActivity" android:exported="false" android:screenOrientation="portrait" android:label="@string/credit_fee_label" />
         <activity android:name="com.oentap.ledger.extra.HelpActivity" android:exported="false" android:screenOrientation="portrait" />
-        <activity android:name="com.oentap.ledger.extra.LedgerHelpActivity" android:exported="false" android:screenOrientation="portrait" android:label="@string/menu_feedback" />
+        <activity android:name="com.oentap.ledger.extra.LedgerHelpActivity" android:exported="false" android:screenOrientation="portrait" android:label="@string/menu_help" />
         <activity android:name="com.oentap.ledger.extra.LocationEditActivity" android:exported="false" android:screenOrientation="portrait" android:label="@string/detail_location_edit" />
         <activity android:name="com.oentap.ledger.extra.RecycleForAccountActivity" android:exported="false" android:screenOrientation="portrait" android:label="@string/recycle_label_account" />
         <activity android:name="com.oentap.ledger.extra.RecycleForBookActivity" android:exported="false" android:screenOrientation="portrait" android:label="@string/recycle_label_book" />
@@ -324,7 +324,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="oentap" />
-                <data android:scheme="xxjz" />
+                <data android:scheme="${legacyScheme}" />
                 <data android:host="api" />
                 <data android:host="create" />
                 <data android:host="dialog" />
@@ -335,7 +335,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="oentap" />
-                <data android:scheme="xxjz" />
+                <data android:scheme="${legacyScheme}" />
             </intent-filter>
         </activity>
         <activity android:name="com.oentap.ledger.sms.SmsActivity" android:exported="false" android:screenOrientation="portrait" android:label="@string/sms_list_title" />

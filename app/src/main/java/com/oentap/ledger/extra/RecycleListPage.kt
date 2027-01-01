@@ -109,7 +109,7 @@ abstract class RecycleListPage<T>(
                 val id = itemId(item)
                 val checked = id in selected
                 val card = colorResource(R.color.settings_card)
-                val fill = if (checked) lerp(card, colorResource(R.color.md_theme_primary), .14f) else card
+                val fill = if (checked) lerp(card, MiuixTheme.colorScheme.primary, .14f) else card
                 val toggle: () -> Unit = {
                     if (!busy && !selected.remove(id)) selected.add(id)
                 }

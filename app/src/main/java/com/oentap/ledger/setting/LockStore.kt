@@ -1,6 +1,7 @@
 package com.oentap.ledger.setting
 
 import android.content.Context
+import com.oentap.ledger.app.PreferenceFiles
 import android.content.SharedPreferences
 
 /**
@@ -9,14 +10,13 @@ import android.content.SharedPreferences
  */
 object LockStore {
 
-    private const val PREFS = "xxjz_lock"
     private const val KEY_PASSWORD = "password"
     private const val KEY_GESTURE = "gesture"
     private const val KEY_FINGER = "finger"
     private const val KEY_CAN_CREATE = "can_create_unlocked"
 
     private fun prefs(context: Context): SharedPreferences =
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        PreferenceFiles.open(context, PreferenceFiles.LOCK)
 
     // ---------------- 数字密码 ----------------
 

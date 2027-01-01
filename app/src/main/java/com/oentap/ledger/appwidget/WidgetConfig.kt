@@ -1,6 +1,7 @@
 package com.oentap.ledger.appwidget
 
 import android.content.Context
+import com.oentap.ledger.app.PreferenceFiles
 import androidx.core.content.ContextCompat
 import com.oentap.ledger.R
 import com.oentap.ledger.core.Settings
@@ -186,7 +187,6 @@ data class WidgetConfig(
 /** 小组件配置的持久化（原版 ConfigEntity.s()/l()）。 */
 object WidgetPrefs {
 
-    private const val PREFS = "xxjz_app_widget"
 
     private const val KEY_A1 = "a1"
     private const val KEY_A2 = "a2"
@@ -199,7 +199,7 @@ object WidgetPrefs {
     private const val KEY_BOOK = "book"
 
     internal fun repairBook(context: Context, books: List<Long>) {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = PreferenceFiles.open(context, PreferenceFiles.APP_WIDGET)
         val book = prefs.getLong(KEY_BOOK, 0L)
         if (book > 0 && book !in books) {
             check(prefs.edit().remove(KEY_BOOK).commit())
@@ -207,7 +207,7 @@ object WidgetPrefs {
     }
 
     fun load(context: Context): WidgetConfig {
-        val sp = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val sp = PreferenceFiles.open(context, PreferenceFiles.APP_WIDGET)
         val config = WidgetConfig()
         config.a1 = sp.getInt(KEY_A1, config.a1)
         config.a2 = sp.getInt(KEY_A2, config.a2)
@@ -222,7 +222,7 @@ object WidgetPrefs {
     }
 
     fun save(context: Context, config: WidgetConfig) {
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        PreferenceFiles.open(context, PreferenceFiles.APP_WIDGET)
             .edit()
             .putInt(KEY_A1, config.a1)
             .putInt(KEY_A2, config.a2)

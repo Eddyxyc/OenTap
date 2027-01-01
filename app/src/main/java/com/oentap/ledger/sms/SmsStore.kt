@@ -136,6 +136,18 @@ object SmsStore {
         }
     }
 
+    /** 手动记账和忽略只处理当前短信，避免把相同金额的其他短信一起标记。 */
+    suspend fun markHandled(context: Context, id: Long, time: Long, detailId: Long? = null) {
+        AppDatabase.get(context).withTransaction {
+            val rows = read(context).toMutableList()
+            val index = rows.indexOfFirst { it.id == id && it.time == time }
+            if (index < 0) return@withTransaction
+            val record = rows[index]
+            rows[index] = record.copy(read = true, detailId = detailId ?: record.detailId)
+            write(context, rows)
+        }
+    }
+
     suspend fun markAllRead(context: Context) {
         AppDatabase.get(context).withTransaction {
             val rows = read(context)

@@ -1,6 +1,7 @@
 package com.oentap.ledger.setting
 
 import android.content.Context
+import com.oentap.ledger.app.PreferenceFiles
 
 /**
  * 设置模块里原版用独立实体（ObjectBox）保存、但本工程还没建表的小配置。
@@ -10,7 +11,6 @@ import android.content.Context
  */
 object SettingExtras {
 
-    private const val PREFS = "xxjz_setting_extras"
     private const val KEY_RESTART = "restart_config"
 
     /** 再记重置项个数（arrays.restart_config 的长度）。 */
@@ -20,7 +20,7 @@ object SettingExtras {
     private val RESTART_DEFAULT = booleanArrayOf(true, true, true, true, false, false, false)
 
     private fun prefs(context: Context) =
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        PreferenceFiles.open(context, PreferenceFiles.SETTING_EXTRAS)
 
     /** 读取 7 个重置开关。 */
     fun restartConfig(context: Context): BooleanArray {

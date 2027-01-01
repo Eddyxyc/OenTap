@@ -7,7 +7,6 @@ import androidx.recyclerview.widget.RecyclerView
 
 /**
  * 避免数据错位时抛 IndexOutOfBoundsException 的 LinearLayoutManager
- * （原版 com.cxincx.xxjz.widget.CommonLinearLayoutManager）。
  */
 open class CommonLinearLayoutManager : LinearLayoutManager {
 

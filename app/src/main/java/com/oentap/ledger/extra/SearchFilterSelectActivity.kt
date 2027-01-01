@@ -15,7 +15,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -400,7 +399,7 @@ class SearchFilterSelectActivity : ManageActivity() {
         toggle: (() -> Unit)? = null
     ) {
         val colors = MiuixTheme.colorScheme
-        val accent = colorResource(R.color.md_theme_primary)
+        val accent = MiuixTheme.colorScheme.primary
         val active = state != ToggleableState.Off
         val background = when (state) {
             ToggleableState.On -> accent.copy(alpha = .15f)

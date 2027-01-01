@@ -12,7 +12,7 @@ import com.oentap.ledger.databinding.SettingMoreActivityBinding
 import com.oentap.ledger.extra.HelpActivity
 
 /**
- * 扩展功能（原版 com.cxincx.xxjz.setting.SettingMoreActivity，布局 setting_more_activity.xml）。
+ * 扩展功能。
  *
  * 原版 initView：桌面小组件设置入口 / 创建「记一笔」快捷方式 / 隐藏后台开关 /
  * URL Scheme 开关 + 接口文档（asset support/scheme.html）。
@@ -67,7 +67,6 @@ class MoreSettingActivity : XxSettingActivity() {
         }
         var ok = false
         try {
-            // 原版 detail/widget/c.java：id xxjz_detail_create、图标 ic_detail_create_shortcut、记一笔 ACTION_VIEW
             val shortcut = com.oentap.ledger.core.AppShortcuts.pinnedDetailCreate(this)
             ok = ShortcutManagerCompat.requestPinShortcut(this, shortcut, null)
         } catch (e: Exception) {

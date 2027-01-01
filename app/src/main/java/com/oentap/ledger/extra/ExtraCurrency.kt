@@ -21,7 +21,7 @@ data class ExtraCurrency(
 )
 
 /**
- * 币种换算器，复刻原版 com.cxincx.xxjz.setting.currency.c：
+ * 币种换算器：
  * - [toBase] = a(amount, currency)：外币 → 本位币
  * - [convert] = b(amount, from, to)：任意两币种之间
  * - [fromBase] = c(amount, currency)：本位币 → 外币

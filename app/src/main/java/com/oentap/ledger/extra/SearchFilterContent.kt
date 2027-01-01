@@ -15,7 +15,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -106,8 +105,8 @@ internal fun FilterChips(chips: List<FilterChip>, singleChoice: Boolean = false)
                     } else {
                         Modifier.toggleable(chip.checked, role = Role.Checkbox) { chip.onClick() }
                     }
-                    val background = if (chip.checked) colorResource(R.color.md_theme_primary) else colors.onSurface.copy(.055f)
-                    val text = if (chip.checked) colorResource(R.color.md_theme_onPrimary) else colors.onSurface
+                    val background = if (chip.checked) MiuixTheme.colorScheme.primary else colors.onSurface.copy(.055f)
+                    val text = if (chip.checked) MiuixTheme.colorScheme.onPrimary else colors.onSurface
                     Box(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(background)
                         .then(click).heightIn(min = 44.dp).padding(horizontal = 3.dp, vertical = 6.dp),
                         contentAlignment = Alignment.Center) {
@@ -128,7 +127,7 @@ internal fun FilterRange(
     onPick: (Boolean) -> Unit
 ) {
     val colors = MiuixTheme.colorScheme
-    val accent = colorResource(R.color.md_theme_primary)
+    val accent = MiuixTheme.colorScheme.primary
     @Composable
     fun RowScope.Field(labelRes: Int, value: String?, first: Boolean) {
         val label = stringResource(labelRes)
@@ -152,7 +151,7 @@ internal fun FilterRange(
 @Composable
 internal fun FilterOption(title: Int, value: String, empty: String = "不限", onClick: () -> Unit) {
     val active = value.isNotBlank()
-    val accent = colorResource(R.color.md_theme_primary)
+    val accent = MiuixTheme.colorScheme.primary
     val highlight = if (active) Modifier.background(accent.copy(.12f), RoundedCornerShape(10.dp))
         .padding(horizontal = 9.dp, vertical = 4.dp) else Modifier
     ArrowPreference(title = stringResource(title), onClick = onClick, endActions = {
@@ -171,7 +170,7 @@ internal fun SavedFilterRow(
     onDelete: (SavedFilter) -> Unit
 ) {
     val colors = MiuixTheme.colorScheme
-    val accent = colorResource(R.color.md_theme_primary)
+    val accent = MiuixTheme.colorScheme.primary
     // 数组字段在 JSON 反序列化后会更换引用，比较实际内容以恢复高亮。
     val current = remember(filter) { DetailFilter.toJson(filter) }
     LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -184,7 +183,7 @@ internal fun SavedFilterRow(
                     onLongClickLabel = "删除常用方案", onLongClick = { onDelete(plan) })
                 .heightIn(min = 46.dp).padding(horizontal = 16.dp, vertical = 8.dp), Alignment.Center) {
                 Text(plan.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp,
-                    color = if (active) colorResource(R.color.md_theme_onPrimary) else colors.onSurface)
+                    color = if (active) MiuixTheme.colorScheme.onPrimary else colors.onSurface)
             }
         }
     }

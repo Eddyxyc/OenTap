@@ -37,10 +37,12 @@ import com.oentap.ledger.budget.BudgetCalc
 import com.oentap.ledger.budget.BudgetRepository
 import com.oentap.ledger.data.entity.BudgetItemEntity
 import com.oentap.ledger.core.Settings
+import com.oentap.ledger.core.ThemeAccent
 import com.oentap.ledger.core.base.XxFragment
 import com.oentap.ledger.core.util.AmountUtils
 import com.oentap.ledger.core.util.DateUtils
 import com.oentap.ledger.core.util.UiUtils
+import com.oentap.ledger.core.widget.WidgetUtils
 import com.oentap.ledger.data.AppDatabase
 import com.oentap.ledger.data.dao.HomeTotals
 import com.oentap.ledger.data.entity.DetailEntity
@@ -101,7 +103,7 @@ class HomeFragment : XxFragment<MainHomeFragmentBinding>() {
         setupQuickEntry()
         applyHomeOrder()
 
-        binding.refresh.setColorSchemeResources(R.color.md_theme_primary)
+        binding.refresh.setColorSchemeColors(ThemeAccent.primary(requireContext()))
         binding.refresh.setOnRefreshListener {
             when (Settings.get(requireContext()).homeRefresh) {
                 1 -> {
@@ -284,7 +286,7 @@ class HomeFragment : XxFragment<MainHomeFragmentBinding>() {
         listBinding.rvList.addItemDecoration(MaterialDividerItemDecoration(ctx, RecyclerView.VERTICAL).apply {
             dividerInsetStart = UiUtils.dp(ctx, 62f)
             dividerInsetEnd = UiUtils.dp(ctx, 16f)
-            dividerColor = androidx.core.graphics.ColorUtils.setAlphaComponent(ctx.getColor(R.color.md_theme_onSurface), 18)
+            dividerColor = androidx.core.graphics.ColorUtils.setAlphaComponent(WidgetUtils.colorOnSurface(ctx), 18)
             dividerThickness = UiUtils.dp(ctx, 0.75f).coerceAtLeast(1)
             isLastItemDecorated = false
         })

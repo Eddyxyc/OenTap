@@ -17,7 +17,6 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -26,7 +25,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.oentap.ledger.R
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 
 internal data class TrendSeries(val name: String, val values: List<Double>, val color: Color)
@@ -39,9 +38,10 @@ internal fun TrendPlot(
     selectedIndex: Int? = null, onSelect: ((Int) -> Unit)? = null
 ) {
     if (labels.isEmpty() || series.isEmpty()) return
-    val muted = colorResource(R.color.md_theme_onSurfaceVariant)
-    val foreground = colorResource(R.color.md_theme_onSurface)
-    val surface = colorResource(R.color.md_theme_surfaceContainerLow)
+    val colors = MiuixTheme.colorScheme
+    val muted = colors.onSurfaceVariantSummary
+    val foreground = colors.onSurface
+    val surface = colors.surfaceContainer
     val measurer = rememberTextMeasurer()
     val axisStyle = TextStyle(color = muted, fontSize = 11.sp)
     val valueStyle = TextStyle(color = foreground, fontSize = 11.sp, fontWeight = FontWeight.Medium)

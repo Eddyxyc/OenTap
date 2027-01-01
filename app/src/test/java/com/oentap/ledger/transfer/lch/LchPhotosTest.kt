@@ -21,7 +21,7 @@ class LchPhotosTest {
         val data = preview(
             """{"s":["20240101_100000.jpg","https://example.com/a.jpg"]}""",
             """{"f1845s":["20240101_100000.jpg"]}""",
-            """["/data/user/0/com.cxincx.xxjz/files/images/20240102_120000.jpg"]"""
+            """["/data/user/0/com.example.ledger/files/images/20240102_120000.jpg"]"""
         )
         assertEquals(listOf("20240101_100000.jpg", "20240102_120000.jpg"), data.localPhotoNames)
         assertEquals(1, data.remotePhotoCount)

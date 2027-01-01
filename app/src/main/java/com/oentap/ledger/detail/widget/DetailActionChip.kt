@@ -9,7 +9,7 @@ import com.google.android.material.chip.Chip
 import com.oentap.ledger.core.widget.WidgetUtils
 
 /**
- * 明细页功能开关 Chip（原版 com.cxincx.xxjz.detail.widget.DetailActionChip）。
+ * 明细页功能开关 Chip。
  *
  * 只是给 Material Chip 加"按 order 排序 + 隐藏状态下强制 GONE + 选中/未选中配色"。
  */

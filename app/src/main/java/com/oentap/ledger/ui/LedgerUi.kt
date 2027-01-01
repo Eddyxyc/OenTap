@@ -3,7 +3,9 @@ package com.oentap.ledger.ui
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.text.TextStyle
+import android.content.Context
 import android.os.Build
+import android.view.ContextThemeWrapper
 import android.widget.ImageView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -14,14 +16,18 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import com.bumptech.glide.Glide
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -37,7 +43,10 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
+import com.google.android.material.R.attr as MaterialAttr
+import com.google.android.material.color.MaterialColors
 import com.oentap.ledger.R
+import com.oentap.ledger.core.ThemeAccent
 import com.oentap.ledger.extra.ExtraBookCover
 import com.oentap.ledger.ui.glass.GlassButton
 import top.yukonga.miuix.kmp.basic.Icon
@@ -45,14 +54,67 @@ import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.menu.WindowIconDropdownMenu
-import top.yukonga.miuix.kmp.theme.ColorSchemeMode
+import top.yukonga.miuix.kmp.theme.Colors
+import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.theme.ThemeController
+import top.yukonga.miuix.kmp.theme.darkColorScheme
+import top.yukonga.miuix.kmp.theme.lightColorScheme
 
 @Composable
 fun LedgerTheme(content: @Composable () -> Unit) {
-    val controller = remember { ThemeController(ColorSchemeMode.System) }
-    MiuixTheme(controller = controller) { content() }
+    val context = LocalContext.current
+    val dark = isSystemInDarkTheme()
+    val colors = remember(context, LocalConfiguration.current, ThemeAccent.revision) {
+        ledgerColors(context, dark)
+    }
+    MiuixTheme(colors = colors) {
+        // 底部弹窗和独立 ComposeView 没有 Scaffold 提供默认前景色。
+        CompositionLocalProvider(LocalContentColor provides colors.onSurface, content = content)
+    }
+}
+
+/** Miuix 的主按钮、选中项、滑块和强调容器使用与 XML 相同的明暗色对。 */
+private fun ledgerColors(context: Context, dark: Boolean): Colors {
+    val base = if (dark) darkColorScheme() else lightColorScheme()
+    val primary = Color(ThemeAccent.primary(context))
+    val onPrimary = Color(ThemeAccent.onPrimary(context))
+    val container = Color(ThemeAccent.primaryContainer(context))
+    val onContainer = Color(ThemeAccent.onPrimaryContainer(context))
+    val colors = base.copy(
+        primary = primary, onPrimary = onPrimary,
+        primaryVariant = primary, onPrimaryVariant = onPrimary,
+        primaryContainer = container, onPrimaryContainer = onContainer,
+        tertiaryContainer = container, onTertiaryContainer = onContainer,
+        tertiaryContainerVariant = container,
+        disabledPrimary = container, disabledOnPrimary = onContainer.copy(alpha = .65f),
+        disabledPrimaryButton = container, disabledOnPrimaryButton = onContainer.copy(alpha = .65f),
+        disabledPrimarySlider = container, sliderKeyPointForeground = lerp(primary, onPrimary, .32f)
+    )
+    if (!ThemeAccent.dynamic(context)) return colors
+
+    // 弹窗和悬浮窗也可以从应用上下文创建，显式使用同一份系统色板。
+    val themed = ContextThemeWrapper(context, ThemeAccent.overlay(context))
+    fun color(attr: Int) = Color(MaterialColors.getColor(themed, attr, "LedgerTheme"))
+    val surface = color(MaterialAttr.colorSurface)
+    val onSurface = color(MaterialAttr.colorOnSurface)
+    val muted = color(MaterialAttr.colorOnSurfaceVariant)
+    val high = color(MaterialAttr.colorSurfaceContainerHigh)
+    val highest = color(MaterialAttr.colorSurfaceContainerHighest)
+    return colors.copy(
+        background = surface, onBackground = onSurface, onBackgroundVariant = muted,
+        surface = surface, onSurface = onSurface,
+        surfaceVariant = color(MaterialAttr.colorSurfaceVariant), onSurfaceSecondary = muted,
+        onSurfaceVariantSummary = muted, onSurfaceVariantActions = muted,
+        surfaceContainer = color(MaterialAttr.colorSurfaceContainer), onSurfaceContainer = onSurface,
+        onSurfaceContainerVariant = muted,
+        surfaceContainerHigh = high, onSurfaceContainerHigh = onSurface,
+        surfaceContainerHighest = highest, onSurfaceContainerHighest = onSurface,
+        secondary = high, onSecondary = onSurface,
+        secondaryVariant = highest, onSecondaryVariant = onSurface,
+        secondaryContainer = color(MaterialAttr.colorSecondaryContainer),
+        onSecondaryContainer = color(MaterialAttr.colorOnSecondaryContainer),
+        outline = color(MaterialAttr.colorOutline), dividerLine = color(MaterialAttr.colorOutlineVariant)
+    )
 }
 
 fun ComposeView.ledgerContent(content: @Composable () -> Unit) {
@@ -73,10 +135,10 @@ internal fun LedgerAddButton(
         onLongClick = onLongClick,
         backdrop = backdrop,
         modifier = modifier.size(64.dp),
-        surfaceColor = Color(0xF5176BFA)
+        surfaceColor = MiuixTheme.colorScheme.primary.copy(alpha = .96f)
     ) {
         Icon(painterResource(R.drawable.ot_add), label,
-            Modifier.size(34.dp), tint = Color.White)
+            Modifier.size(34.dp), tint = MiuixTheme.colorScheme.onPrimary)
     }
 }
 
@@ -164,8 +226,9 @@ fun BalanceCard(
 ) {
     val light = darkText
     val text = if (light) Color(0xFF0C2551) else Color.White
-    val glass = if (light) Color(0xFFF6FCFF) else Color(0xFF0C1C3E)
-    val overlay = if (light) Color(0xFFE5F1FF) else Color(0xFF0D1B3F)
+    val accent = MiuixTheme.colorScheme.primary
+    val glass = if (light) lerp(Color.White, accent, .04f) else lerp(Color.Black, accent, .21f)
+    val overlay = if (light) lerp(Color.White, accent, .12f) else lerp(Color.Black, accent, .20f)
     val backdrop = rememberLayerBackdrop()
     val shape = RoundedCornerShape(23.dp)
     Box(Modifier.fillMaxWidth().clip(shape).border(1.dp, Color.White.copy(if (light) .65f else .18f), shape)

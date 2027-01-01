@@ -19,7 +19,7 @@
             <com.oentap.ledger.widget.CommonSettingTextView android:id="@id/tv_local_path"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 app:title_text="@string/setting_backup_export_local_path"
-                app:icon_src="@drawable/ot_archive" app:icon_tint="@color/settings_blue" />
+                app:icon_src="@drawable/ot_archive" app:icon_tint="?attr/colorPrimary" />
             <com.oentap.ledger.widget.CommonSettingSwitch android:id="@id/switch_local_auto"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 app:cs_title="@string/setting_backup_export_auto"

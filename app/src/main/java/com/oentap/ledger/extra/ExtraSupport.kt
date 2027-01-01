@@ -17,7 +17,6 @@ import com.oentap.ledger.core.util.UiUtils
 /**
  * extra 包（明细 / 预算 / 图表补充页与通用页面）共用的界面小工具。
  *
- * 原版这些能力来自 com.cxincx.xxjz.widget.dialog.d / q2.j / f1.b，
  * 新工程里其他模块已经各自实现了一份，这里只保留 extra 页面用到的部分。
  */
 

@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import androidx.lifecycle.lifecycleScope
 import com.oentap.ledger.R
 import com.oentap.ledger.core.Settings
+import com.oentap.ledger.core.ThemeAccent
 import com.oentap.ledger.core.util.AmountUtils
 import com.oentap.ledger.core.util.CategoryIconBinder
 import com.oentap.ledger.data.repo.bookIdMatches
@@ -547,7 +548,7 @@ class DetailCreateFragment : XxFragment<DetailCreateFragmentBinding>() {
             state.accounts.associate { it.id to it.name }
         )
         val accountTextColor = com.oentap.ledger.core.widget.WidgetUtils.colorOnSurface(requireContext())
-        val accountPrimaryColor = com.oentap.ledger.core.widget.WidgetUtils.colorPrimary(requireContext())
+        val accountPrimaryColor = ThemeAccent.primary(requireContext())
         binding.tvAccount.text = multiText ?: account?.name ?: getString(R.string.new_detail_no_type)
         binding.tvAccount.isSingleLine = multiText == null
         binding.tvAccount.setTextColor(if (multiText != null) accountPrimaryColor else accountTextColor)

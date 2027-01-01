@@ -3,11 +3,12 @@ package com.oentap.ledger.main.entry
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
-import com.oentap.ledger.R
+import com.oentap.ledger.core.ThemeAccent
 import com.oentap.ledger.data.entity.CategoryEntity
 import com.oentap.ledger.databinding.ItemEntryCategoryBinding
 import com.oentap.ledger.core.util.CategoryIcon
 import com.oentap.ledger.core.util.CategoryIconBinder
+import com.oentap.ledger.core.widget.WidgetUtils
 
 /** 记一笔：一级分类九宫格。 */
 class CategoryGridAdapter(
@@ -44,8 +45,8 @@ class CategoryGridAdapter(
             binding.tvName.text = entity.name
             val custom = CategoryIconBinder.bind(binding.imgIcon, entity.icon, CategoryIcon.of(entity.icon))
             binding.imgIcon.imageTintList = if (custom) null else android.content.res.ColorStateList.valueOf(
-                if (selected) binding.root.context.getColor(R.color.md_theme_primary)
-                else binding.root.context.getColor(R.color.md_theme_onSurfaceVariant)
+                if (selected) ThemeAccent.primary(binding.root.context)
+                else WidgetUtils.colorOnSurfaceVariant(binding.root.context)
             )
             binding.root.alpha = if (selected) 1f else 0.85f
             binding.root.setOnClickListener { onClick(entity) }

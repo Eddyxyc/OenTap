@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
 import kotlin.reflect.KMutableProperty0
 
 /**
- * 自定义首页（原版 com.cxincx.xxjz.setting.HomeDataSettingActivity，布局 setting_home_data_activity.xml）。
+ * 自定义首页。
  *
  * 原版 initView：
  * - 封面（点封面进 BookCoverActivity 选图，回传 result 写入账本 icon）、封面文字浅/深（写账本 useCount 0/1）；

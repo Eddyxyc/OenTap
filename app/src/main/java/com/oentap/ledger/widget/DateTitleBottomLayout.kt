@@ -11,7 +11,6 @@ import com.oentap.ledger.R
 
 /**
  * 明细页底部的"上一天 / 日期 / 下一天"切换条
- * （原版 com.cxincx.xxjz.widget.DateTitleBottomLayout）。
  *
  * 原版三个点击监听由宿主界面接管（反编译里是空实现），这里同样只暴露视图与设置入口。
  */

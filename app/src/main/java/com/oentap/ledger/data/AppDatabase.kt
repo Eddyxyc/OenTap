@@ -1,10 +1,15 @@
 package com.oentap.ledger.data
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import com.oentap.ledger.app.LegacyNames
+import com.oentap.ledger.transfer.import.ImportSource
+import java.io.File
 import com.oentap.ledger.data.dao.AccountBookDao
 import com.oentap.ledger.data.dao.AccountDao
 import com.oentap.ledger.data.dao.AppConfigDao
@@ -98,7 +103,7 @@ import com.oentap.ledger.data.entity.TypeMapEntity
         ItemTypeShopMapEntity::class,
         AccountBalanceEditEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -131,8 +136,35 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun autoDao(): AutoDao
 
     companion object {
-        // 原位打开现有数据库，让 SQLite 同时接管尚未合并的 WAL。
-        private const val DB_NAME = "xxjz.db"
+        private const val DB_NAME = "oentap.db"
+
+        /** 首次建 Room 实例前由 SQLite 回放事务，再在同一目录改名。失败时继续打开原库。 */
+        private fun databaseName(context: Context): String {
+            val source = context.getDatabasePath(LegacyNames.DATABASE)
+            val target = context.getDatabasePath(DB_NAME)
+            if (target.exists() || !source.isFile) return DB_NAME
+            val wal = File(source.path + "-wal")
+            val journal = File(source.path + "-journal")
+            try {
+                if (wal.length() > 0 || journal.length() > 0) {
+                    SQLiteDatabase.openDatabase(source.path, null, SQLiteDatabase.OPEN_READWRITE) {
+                        throw SQLiteException("无法安全读取旧账本")
+                    }.use { database ->
+                        database.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { cursor ->
+                            if (!cursor.moveToFirst() || cursor.getInt(0) != 0) return source.name
+                        }
+                    }
+                }
+                if (wal.length() > 0 || journal.length() > 0 || !source.renameTo(target)) return source.name
+            } catch (e: SQLiteException) {
+                android.util.Log.w("UpgradeMigration", "账本改名将在下次启动重试", e)
+                return source.name
+            }
+            wal.delete()
+            journal.delete()
+            File(source.path + "-shm").delete()
+            return DB_NAME
+        }
 
         /** v2 -> v3：新增「类别 → 上次账户/角色」映射表。 */
         private val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
@@ -228,6 +260,15 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_7_8 = object : androidx.room.migration.Migration(7, 8) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL(
+                    "UPDATE import_batch SET sourceName = ? WHERE sourceName = ?",
+                    arrayOf(ImportSource.XIAOXING_XLS.name, LegacyNames.XLS_SOURCE)
+                )
+            }
+        }
+
         @Volatile
         private var instance: AppDatabase? = null
 
@@ -237,9 +278,9 @@ abstract class AppDatabase : RoomDatabase() {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
-                    DB_NAME
+                    databaseName(context.applicationContext)
                 ).addMigrations(
-                    MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7
+                    MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8
                 ).build().also { instance = it }
             }
         }

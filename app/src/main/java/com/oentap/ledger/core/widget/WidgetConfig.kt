@@ -1,6 +1,7 @@
 package com.oentap.ledger.core.widget
 
 import android.content.Context
+import com.oentap.ledger.app.PreferenceFiles
 
 /**
  * 控件层用到的全局设置项。
@@ -41,5 +42,5 @@ object WidgetConfig {
     }
 
     private fun prefs(context: Context) =
-        context.applicationContext.getSharedPreferences("xxjz_widget_config", Context.MODE_PRIVATE)
+        PreferenceFiles.open(context, PreferenceFiles.WIDGET_CONFIG)
 }

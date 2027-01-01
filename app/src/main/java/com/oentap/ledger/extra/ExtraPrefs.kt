@@ -1,6 +1,7 @@
 package com.oentap.ledger.extra
 
 import android.content.Context
+import com.oentap.ledger.app.PreferenceFiles
 import android.content.SharedPreferences
 import com.oentap.ledger.chart.ChartDimension
 
@@ -8,7 +9,7 @@ import com.oentap.ledger.chart.ChartDimension
  * extra 包页面用到的本地设置。
  *
  * 原版这些键分散在 Settings（x9.d）与 AppConfigEntity 里；新工程为了不改 core/Settings.kt，
- * 统一存在独立的 SharedPreferences 文件「xxjz_extra」中，键名与原版一致，
+ * 使用独立的 SharedPreferences 保存，并沿用原来的键名，
  * 后续如需并入 core.Settings 只要同键搬迁即可。
  *
  * 主要使用方：
@@ -19,7 +20,7 @@ import com.oentap.ledger.chart.ChartDimension
 class ExtraPrefs(context: Context) {
 
     private val sp: SharedPreferences =
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        PreferenceFiles.open(context, PreferenceFiles.EXTRA)
 
     // ---------------- 备注设置（原版 x9.d.X / Y / Z） ----------------
 
@@ -95,7 +96,6 @@ class ExtraPrefs(context: Context) {
         }
 
     private companion object {
-        const val PREFS = "xxjz_extra"
 
         const val KEY_CHART_HOME_CARDS = "chart_home_cards"
         const val DEFAULT_CHART_CARDS = "0,1,2,3"

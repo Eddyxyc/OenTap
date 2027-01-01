@@ -22,6 +22,7 @@ import com.google.android.material.color.MaterialColors
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.oentap.ledger.R
+import com.oentap.ledger.core.ThemeAccent
 import com.oentap.ledger.auto.data.AutoSettings
 import com.oentap.ledger.auto.parser.ParserModel
 import com.oentap.ledger.bx.BxActivity
@@ -106,7 +107,7 @@ private class LoadedData(
 )
 
 /**
- * 自动记账确认面板控制器（对齐原版 com.cxincx.xxjz.setting.auto.AutoWidget）。
+ * 自动记账确认面板控制器。
  *
  * 原版是 BaseBottomSheetDialog + 多种 Dialog/Fragment 选择器；本工程悬浮窗里不能弹 Dialog，
  * 所以布局仍用原版 auto_widget_layout（四 Tab、分类、金额、常用分类宫格、账户、备注、chips、
@@ -1529,9 +1530,7 @@ class AutoConfirmPanelController(
         renderAccounts()
     }
 
-    private fun colorPrimary(): Int = MaterialColors.getColor(
-        context, R.attr.colorPrimary, 0xFF6750A4.toInt()
-    )
+    private fun colorPrimary(): Int = ThemeAccent.primary(context)
 
     private fun colorOnSurfaceVariant(): Int = MaterialColors.getColor(
         context, R.attr.colorOnSurfaceVariant, 0xFF49454F.toInt()

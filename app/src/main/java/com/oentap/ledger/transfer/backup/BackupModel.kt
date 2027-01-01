@@ -92,7 +92,6 @@ data class BackupSnapshot(
 
     companion object {
         const val FORMAT = "oentap-backup"
-        const val PREVIOUS_FORMAT = "xxjz-beta-backup"
 
         /**
          * v9：补齐软删除账本/账户/分类/字典/币种与全部明细；加入 SharedPreferences 用户设置、

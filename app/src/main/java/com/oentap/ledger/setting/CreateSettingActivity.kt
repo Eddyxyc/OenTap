@@ -9,7 +9,7 @@ import com.oentap.ledger.core.base.XxSettingActivity
 import com.oentap.ledger.databinding.SettingBillActivityBinding
 
 /**
- * 记账设置（原版 com.cxincx.xxjz.setting.SettingCreateActivity，布局 setting_bill_activity.xml）。
+ * 记账设置。
  *
  * 原版 initView：长按记账按钮 / 记账按钮位置 两个条目列表，记账 / 报销 / 关联 / 币种 四个入口，
  * 语音备注开关；币种管理在「多币种」关闭时整行隐藏。

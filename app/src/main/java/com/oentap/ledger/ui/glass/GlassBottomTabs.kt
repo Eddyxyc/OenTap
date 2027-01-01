@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -92,11 +93,10 @@ fun GlassBottomTabs(
     content: @Composable RowScope.() -> Unit
 ) {
     val isLightTheme = !isSystemInDarkTheme()
-    val accentColor =
-        if (isLightTheme) Color(0xFF1163E5) else Color(0xFF9FCAFF)
-    val containerColor =
-        if (isLightTheme) Color(0xFFFAFAFA).copy(alpha = if (android.os.Build.VERSION.SDK_INT >= 31) 0.60f else 0.94f)
-        else Color(0xFF121212).copy(alpha = if (android.os.Build.VERSION.SDK_INT >= 31) 0.60f else 0.94f)
+    val accentColor = MiuixTheme.colorScheme.primary
+    val containerColor = MiuixTheme.colorScheme.surface.copy(
+        alpha = if (android.os.Build.VERSION.SDK_INT >= 31) 0.60f else 0.94f
+    )
 
     // 录制"染色后的标签图标",供选中块放大折射
     val tabsBackdrop = rememberLayerBackdrop()

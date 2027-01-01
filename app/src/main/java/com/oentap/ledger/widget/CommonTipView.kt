@@ -8,7 +8,7 @@ import com.oentap.ledger.R
 import com.oentap.ledger.core.widget.WidgetUtils
 
 /**
- * "?" 图标 + 点击弹说明的提示控件（原版 com.cxincx.xxjz.widget.CommonTipView）。
+ * "?" 图标 + 点击弹说明的提示控件。
  *
  * 属性：app:tip_text（内容）、app:tip_title（标题）
  */

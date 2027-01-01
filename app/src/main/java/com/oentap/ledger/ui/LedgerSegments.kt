@@ -16,14 +16,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.oentap.ledger.R
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
@@ -37,9 +36,10 @@ internal fun LedgerSegments(
     icons: List<Int>? = null,
     onSelect: (Int) -> Unit
 ) {
-    val track = colorResource(R.color.md_theme_surfaceContainerHigh)
-    val surface = colorResource(R.color.md_theme_surfaceContainer)
-    val backdrop = rememberLayerBackdrop(backgroundColor = colorResource(R.color.md_theme_background))
+    val colors = MiuixTheme.colorScheme
+    val track = colors.surfaceContainerHigh
+    val surface = colors.surfaceContainer
+    val backdrop = rememberLayerBackdrop(backgroundColor = colors.background)
 
     Box(modifier.fillMaxWidth()) {
         // Sample just the rail so the moving indicator never feeds back into the glass.
@@ -57,7 +57,7 @@ internal fun LedgerSegments(
             modifier = Modifier.fillMaxWidth(),
             height = if (icons == null) 44.dp else 48.dp,
             trackColor = track,
-            indicatorColor = colorResource(R.color.md_theme_primary),
+            indicatorColor = colors.primary,
             selectedContentColor = Color.Transparent,
             contentColor = Color.Transparent
         )
@@ -66,7 +66,7 @@ internal fun LedgerSegments(
             verticalAlignment = Alignment.CenterVertically) {
             tabs.forEachIndexed { index, label ->
                 val selected = index == selectedMode
-                val tint = colorResource(if (selected) R.color.md_theme_onPrimary else R.color.md_theme_onSurfaceVariant)
+                val tint = if (selected) colors.onPrimary else colors.onSurfaceVariantSummary
                 Row(Modifier.weight(1f).padding(horizontal = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically) {

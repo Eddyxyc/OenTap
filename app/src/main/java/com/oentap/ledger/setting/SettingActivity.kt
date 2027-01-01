@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.colorResource
 import com.oentap.ledger.R
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.oentap.ledger.ui.MenuGlyph
 import androidx.compose.ui.unit.dp
 import com.oentap.ledger.BuildConfig
@@ -34,7 +35,7 @@ class SettingActivity : GlassPage() {
     @Composable
     override fun Content() {
         val group = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)
-        val blue = colorResource(R.color.settings_blue)
+        val accent = MiuixTheme.colorScheme.primary
         val iris = colorResource(R.color.settings_iris)
         val teal = colorResource(R.color.settings_teal)
         val coral = colorResource(R.color.settings_coral)
@@ -52,14 +53,14 @@ class SettingActivity : GlassPage() {
                         })
                     ArrowPreference(title = "主题与显示", startAction = { MenuGlyph(R.drawable.ot_palette, coral) },
                         onClick = { open(ThemeSettingActivity::class.java) })
-                    ArrowPreference(title = "自定义首页", startAction = { MenuGlyph(R.drawable.ot_home, blue) },
+                    ArrowPreference(title = "自定义首页", startAction = { MenuGlyph(R.drawable.ot_home, accent) },
                         onClick = { open(HomeSettingActivity::class.java) })
                 }
             }
             item {
                 SmallTitle("账本")
                 Card(group) {
-                    ArrowPreference(title = "账本管理", startAction = { MenuGlyph(R.drawable.ot_book, blue) },
+                    ArrowPreference(title = "账本管理", startAction = { MenuGlyph(R.drawable.ot_book, accent) },
                         onClick = { open(BookSettingActivity::class.java) })
                     ArrowPreference(title = "记账设置", startAction = { MenuGlyph(R.drawable.ot_edit, teal) },
                         onClick = { open(CreateSettingActivity::class.java) })
@@ -72,7 +73,7 @@ class SettingActivity : GlassPage() {
             item {
                 SmallTitle("数据与隐私")
                 Card(group) {
-                    ArrowPreference(title = "账单导入与导出", startAction = { MenuGlyph(R.drawable.ot_archive, blue) },
+                    ArrowPreference(title = "账单导入与导出", startAction = { MenuGlyph(R.drawable.ot_archive, accent) },
                         onClick = { TransferEntry.openImportExport(this@SettingActivity) })
                     ArrowPreference(title = "数据备份与恢复", startAction = { MenuGlyph(R.drawable.ot_cloud, teal) },
                         onClick = { TransferEntry.openBackup(this@SettingActivity) })
@@ -84,7 +85,7 @@ class SettingActivity : GlassPage() {
                 Card(group) {
                     ArrowPreference(title = "扩展功能", startAction = { MenuGlyph(R.drawable.ot_grid, slate) },
                         onClick = { open(MoreSettingActivity::class.java) })
-                    ArrowPreference(title = "关于一点记", startAction = { MenuGlyph(R.drawable.ot_info, blue) },
+                    ArrowPreference(title = "关于一点记", startAction = { MenuGlyph(R.drawable.ot_info, accent) },
                         summary = "OenTap  " + BuildConfig.VERSION_NAME,
                         onClick = { open(AboutActivity::class.java) })
                 }

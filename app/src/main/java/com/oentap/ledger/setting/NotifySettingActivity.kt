@@ -9,17 +9,24 @@ import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.Operation
+import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
+import androidx.work.await
 import com.oentap.ledger.R
+import com.oentap.ledger.app.LegacyNames
 import com.oentap.ledger.core.Settings
 import com.oentap.ledger.core.base.XxSettingActivity
 import com.oentap.ledger.data.AppDatabase
 import com.oentap.ledger.databinding.SettingNotifyActivityBinding
 import java.util.Calendar
+import java.util.concurrent.TimeUnit
 
 /**
- * 通知与提醒（原版 com.cxincx.xxjz.setting.SettingNotifyActivity，布局 setting_notify_activity.xml）。
+ * 通知与提醒设置。
  *
  * 原版 initView：
  * - 「自动记账常驻通知设置」入口；
@@ -166,41 +173,31 @@ class NotifySettingActivity : XxSettingActivity() {
 object NotifyReminder {
 
     private const val CHANNEL_ID = "notify_create"
-    private const val UNIQUE_WORK = "xxjz_notify_create"
+    private const val UNIQUE_WORK = "oentap_notify_create"
+
+    /** 升级时等待旧任务取消及新排期落库，失败由升级流程重试。 */
+    internal suspend fun migrate(context: Context) {
+        WorkManager.getInstance(context).cancelUniqueWork(LegacyNames.previous(UNIQUE_WORK)).await()
+        applySchedule(context).await()
+    }
 
     /** 开关或时间变化后调用：开启则重排，关闭则取消。 */
     fun sync(context: Context) {
-        val settings = Settings.get(context)
-        if (!settings.notifyCreate) {
-            cancel(context)
-            return
-        }
-        schedule(context, settings.notifyCreateTime)
-    }
-
-    fun schedule(context: Context, hour: Int) {
         try {
-            val delay = delayToNextHour(hour)
-            val request = androidx.work.OneTimeWorkRequestBuilder<NotifyCreateWorker>()
-                .setInitialDelay(delay, java.util.concurrent.TimeUnit.MILLISECONDS)
-                .build()
-            androidx.work.WorkManager.getInstance(context.applicationContext)
-                .enqueueUniqueWork(
-                    UNIQUE_WORK,
-                    androidx.work.ExistingWorkPolicy.REPLACE,
-                    request
-                )
+            applySchedule(context)
         } catch (e: Exception) {
             // WorkManager 未初始化时忽略（不影响开关本身）
         }
     }
 
-    fun cancel(context: Context) {
-        try {
-            androidx.work.WorkManager.getInstance(context.applicationContext).cancelUniqueWork(UNIQUE_WORK)
-        } catch (e: Exception) {
-            // 同上
-        }
+    private fun applySchedule(context: Context): Operation {
+        val manager = WorkManager.getInstance(context.applicationContext)
+        val settings = Settings.get(context)
+        if (!settings.notifyCreate) return manager.cancelUniqueWork(UNIQUE_WORK)
+        val request = OneTimeWorkRequestBuilder<NotifyCreateWorker>()
+            .setInitialDelay(delayToNextHour(settings.notifyCreateTime), TimeUnit.MILLISECONDS)
+            .build()
+        return manager.enqueueUniqueWork(UNIQUE_WORK, ExistingWorkPolicy.REPLACE, request)
     }
 
     private fun delayToNextHour(hour: Int): Long {

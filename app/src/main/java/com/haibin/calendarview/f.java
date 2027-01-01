@@ -35,7 +35,6 @@ public final class f implements Runnable {
                 ObjectAnimator objectAnimatorOfFloat = ObjectAnimator.ofFloat(viewGroup, "translationY",
                         viewGroup.getTranslationY(), -calendarLayout.k);
                 objectAnimatorOfFloat.setDuration(0L);
-                // 原实现是 R8 合并进 com.cxincx.xxjz.setting.auto.u(6, this) 的监听器，这里还原
                 objectAnimatorOfFloat.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                     @Override
                     public void onAnimationUpdate(ValueAnimator valueAnimator) {

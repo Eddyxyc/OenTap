@@ -57,7 +57,7 @@ class ImportFragment : XxFragment<SettingImportFragmentBinding>() {
         db = AppDatabase.get(requireContext())
 
         val saved = savedInstanceState?.getString("source")
-        source = ImportSource.entries.firstOrNull { it.name == saved } ?: ImportSource.WECHAT
+        source = ImportSource.fromName(saved) ?: ImportSource.WECHAT
         onlyIncomeExpense = prefs.importOnlySpeedingIncome
         bookId = savedInstanceState?.getLong("bookId") ?: 0L
         importType = savedInstanceState?.getInt("importType") ?: TYPE_WECHAT
@@ -96,8 +96,8 @@ class ImportFragment : XxFragment<SettingImportFragmentBinding>() {
         val launch = requireActivity().intent
         if (launch.getBooleanExtra(ExportImportActivity.EXTRA_XLS, false)) {
             launch.removeExtra(ExportImportActivity.EXTRA_XLS)
-            source = ImportSource.XXJZ
-            importType = TYPE_XXJZ
+            source = ImportSource.XIAOXING_XLS
+            importType = TYPE_XIAOXING_XLS
         }
         externalName = ImportSession.externalName.takeIf { ImportSession.externalUri != null }
         viewLifecycleOwner.lifecycleScope.launch { loadBooks() }
@@ -136,7 +136,7 @@ class ImportFragment : XxFragment<SettingImportFragmentBinding>() {
             ImportSource.OTHER -> showOtherProducts()
             ImportSource.WECHAT -> startSelectFile(TYPE_WECHAT)
             ImportSource.ALIPAY -> startSelectFile(TYPE_ALIPAY)
-            ImportSource.XXJZ -> startSelectFile(TYPE_XXJZ)
+            ImportSource.XIAOXING_XLS -> startSelectFile(TYPE_XIAOXING_XLS)
             ImportSource.CUSTOM -> startSelectFile(TYPE_CUSTOM)
         }
     }
@@ -223,8 +223,8 @@ class ImportFragment : XxFragment<SettingImportFragmentBinding>() {
     }
 
     private fun parseErrorMessage(): String =
-        if (source == ImportSource.XXJZ) {
-            getString(R.string.setting_import_data_error_xxjz)
+        if (source == ImportSource.XIAOXING_XLS) {
+            getString(R.string.setting_import_data_error_xiaoxing_xls)
         } else {
             getString(R.string.setting_import_data_error, getString(source.titleRes))
         }
@@ -248,11 +248,11 @@ class ImportFragment : XxFragment<SettingImportFragmentBinding>() {
 
     /** 解析成功：小星账单先弹「多账本提示」，然后进入关联账户 / 预览。 */
     private suspend fun onParsed(parsed: ParseResult, onlySi: Boolean) {
-        if (source == ImportSource.XXJZ) {
+        if (source == ImportSource.XIAOXING_XLS) {
             val bookName = books.firstOrNull { it.id == bookId }?.name.orEmpty()
-            requireContext().showLedgerMessage(requireContext().getText(R.string.import_xxjz_tip),
-                getString(R.string.import_xxjz_tip_content, bookName),
-                requireContext().getText(R.string.import_xxjz_tip_btn)) {
+            requireContext().showLedgerMessage(requireContext().getText(R.string.import_xiaoxing_xls_tip),
+                getString(R.string.import_xiaoxing_xls_tip_content, bookName),
+                requireContext().getText(R.string.import_xiaoxing_xls_tip_btn)) {
                 viewLifecycleOwner.lifecycleScope.launch { continueImport(parsed, onlySi) }
             }
             return
@@ -336,7 +336,7 @@ class ImportFragment : XxFragment<SettingImportFragmentBinding>() {
         const val TYPE_WECHAT = 1
         const val TYPE_ALIPAY = 2
         const val TYPE_OTHER_BASE = 80
-        const val TYPE_XXJZ = 83
+        const val TYPE_XIAOXING_XLS = 83
 
         /** 「其他记账产品」5 个产品对应的原版 type（见 setting/auto/s.java case 16）。 */
         private val OTHER_TYPES = intArrayOf(80, 81, 3, 4, 82)

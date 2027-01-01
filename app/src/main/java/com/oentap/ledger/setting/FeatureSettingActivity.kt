@@ -8,7 +8,7 @@ import com.oentap.ledger.databinding.SettingFeatureActivityBinding
 import com.oentap.ledger.widget.CommonSettingSwitch
 
 /**
- * 功能开关（原版 com.cxincx.xxjz.setting.FeatureSettingActivity，布局 setting_feature_activity.xml）。
+ * 功能开关。
  *
  * 原版 initView 的 8 个开关与判定：
  * 角色 / 商家 / 标签 / 币种 / 优惠 —— 勾选 = 功能开启（对应 hide_x 取反）；

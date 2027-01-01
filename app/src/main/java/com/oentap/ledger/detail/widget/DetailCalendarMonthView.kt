@@ -6,11 +6,12 @@ import android.graphics.Paint
 import android.util.AttributeSet
 import com.haibin.calendarview.Calendar
 import com.haibin.calendarview.MonthView
+import com.oentap.ledger.core.ThemeAccent
 import com.oentap.ledger.core.widget.WidgetUtils
 import com.oentap.ledger.widget.AmountTextView
 
 /**
- * 明细页日历的月份格子（原版 com.cxincx.xxjz.detail.widget.DetailCalendarMonthView）。
+ * 明细页日历的月份格子。
  *
  * 在原版 MonthView 的绘制基础上加了这些视觉元素：
  * - 每个日期一格都画一个圆角背景（?colorSurfaceContainer）；
@@ -155,7 +156,7 @@ class DetailCalendarMonthView @JvmOverloads constructor(
         if (selected) {
             paints.borderPaint.color =
                 if (com.oentap.ledger.core.Settings.get(context).calendarHeatMap == 0 || !schemeTextDrawn) {
-                    WidgetUtils.colorPrimary(context)
+                    ThemeAccent.primary(context)
                 } else {
                     schemePaint.color
                 }

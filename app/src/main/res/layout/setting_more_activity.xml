@@ -6,7 +6,7 @@
         <com.oentap.ledger.widget.CommonSettingTextView android:id="@id/tv_app_widget"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 app:sub_title_text="在桌面上长按可添加小组件" app:title_text="@string/setting_app_widget"
-                app:icon_src="@drawable/ot_grid" app:icon_tint="@color/settings_blue" />
+                app:icon_src="@drawable/ot_grid" app:icon_tint="?attr/colorPrimary" />
         <com.oentap.ledger.widget.CommonSettingTextView android:id="@id/tv_shortcut"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 app:title_text="@string/setting_shortcut"
@@ -25,6 +25,6 @@
         <com.oentap.ledger.widget.CommonSettingTextView android:id="@id/tv_scheme_doc"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 app:title_text="@string/scheme_doc"
-                app:icon_src="@drawable/ot_sheet" app:icon_tint="@color/settings_blue" />
+                app:icon_src="@drawable/ot_sheet" app:icon_tint="?attr/colorPrimary" />
     </LinearLayout>
 </LinearLayout>

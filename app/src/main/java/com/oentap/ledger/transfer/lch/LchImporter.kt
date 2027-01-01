@@ -1238,7 +1238,7 @@ internal class LchImporter(
     private fun importSourceName(type: Int): String = when (type) {
         1 -> com.oentap.ledger.transfer.import.ImportSource.WECHAT.name
         2 -> com.oentap.ledger.transfer.import.ImportSource.ALIPAY.name
-        83 -> com.oentap.ledger.transfer.import.ImportSource.XXJZ.name
+        83 -> com.oentap.ledger.transfer.import.ImportSource.XIAOXING_XLS.name
         else -> com.oentap.ledger.transfer.import.ImportSource.OTHER.name
     }
 

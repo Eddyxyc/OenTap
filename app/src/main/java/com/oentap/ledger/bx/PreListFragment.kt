@@ -16,7 +16,7 @@ import com.oentap.ledger.ui.BatchAction
 import kotlinx.coroutines.launch
 
 /**
- * 应收 / 应付列表（原版 com.cxincx.xxjz.detail.PreFragment）。
+ * 应收 / 应付列表。
  *
  * - 按月分组、可勾选的未结清明细（isPre=true）
  * - 底部「全选 + 合计 + 笔数 + 收款/付款」→ [PreConfirmActivity]

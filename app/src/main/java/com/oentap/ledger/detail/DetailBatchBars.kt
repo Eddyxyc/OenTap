@@ -19,8 +19,10 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
 import com.oentap.ledger.R
 import com.oentap.ledger.core.Settings
+import com.oentap.ledger.core.ThemeAccent
 import com.oentap.ledger.core.base.GlassViewActivity
 import com.oentap.ledger.core.util.AmountUtils
+import com.oentap.ledger.core.widget.WidgetUtils
 import com.oentap.ledger.data.AppDatabase
 import com.oentap.ledger.data.entity.DetailEntity
 import com.oentap.ledger.data.entity.DetailLinkEntity
@@ -61,9 +63,9 @@ abstract class BatchSelectAdapter(
         binding.ckb.visibility = View.GONE
         binding.batchCheck.bindBatchCheck(if (selectionMode) ToggleableState(checked) else null, binding.root)
         val context = binding.root.context
-        val cardColor = context.getColor(R.color.settings_card)
+        val cardColor = WidgetUtils.colorSurfaceContainerLow(context)
         binding.root.setCardBackgroundColor(if (checked) {
-            ColorUtils.blendARGB(cardColor, context.getColor(R.color.md_theme_primary), .14f)
+            ColorUtils.blendARGB(cardColor, ThemeAccent.primary(context), .14f)
         } else cardColor)
         binding.root.isSelected = checked
         binding.root.setOnClickListener {

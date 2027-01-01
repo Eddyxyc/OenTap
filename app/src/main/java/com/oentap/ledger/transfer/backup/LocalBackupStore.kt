@@ -20,7 +20,8 @@ import java.util.Locale
  * 2. **默认位置**：`getExternalFilesDir("数据备份")`，不需要任何权限，但卸载即被系统删除。
  *
  * 文件名：`OenTap_应用版本_本机名称_备份时间.oentapbak`，
- * 0.0.38 起容器是 ZIP（数据 JSON + 图片目录），旧 `.json` 仍可恢复，原版 .lch 通过独立的导入页追加。
+ * 一点记备份使用 ZIP（数据 JSON + 图片目录），也可读取带一点记格式标识的 `.json` 文件。
+ * 小星记账 .lch 通过独立的导入页追加。
  */
 object LocalBackupStore {
 
@@ -28,7 +29,6 @@ object LocalBackupStore {
 
     /** 新备份的扩展名。 */
     const val EXT = ".oentapbak"
-    private const val PREVIOUS_EXT = ".xxjzbak"
 
     /** v3 之前的纯 JSON 备份扩展名（只读兼容）。 */
     private const val LEGACY_EXT = ".json"
@@ -38,8 +38,7 @@ object LocalBackupStore {
 
     /** 是否是本应用能恢复的备份文件（新容器或旧 JSON）。 */
     fun isBackupFile(name: String): Boolean =
-        name.endsWith(EXT, ignoreCase = true) || name.endsWith(PREVIOUS_EXT, ignoreCase = true) ||
-            name.endsWith(LEGACY_EXT, ignoreCase = true)
+        name.endsWith(EXT, ignoreCase = true) || name.endsWith(LEGACY_EXT, ignoreCase = true)
 
     /**
      * 是否在备份列表里展示：除了本应用自己的备份，也列出原版 .lch，

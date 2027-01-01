@@ -8,7 +8,7 @@ import com.google.android.material.chip.ChipGroup
 import com.oentap.ledger.R
 
 /**
- * 明细页功能 Chip 组（原版 com.cxincx.xxjz.detail.widget.DetailActionChipGroup）。
+ * 明细页功能 Chip 组。
  *
  * 类型 0..7：0 基础功能、1 分类、2 成员、3 账户、4 标签、
  * 5 优惠/手续费/利息（同一类型出 3 个 chip）、6 还款日期、7 其他。

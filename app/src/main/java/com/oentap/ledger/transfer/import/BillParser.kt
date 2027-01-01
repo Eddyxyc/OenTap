@@ -70,7 +70,7 @@ object BillParser {
             val parsed = when (source) {
                 ImportSource.WECHAT -> parseWechat(section, rows.size, mapping)
                 ImportSource.ALIPAY -> parseAlipay(section, rows.size, mapping)
-                ImportSource.XXJZ -> parseXxjz(section, rows.size, mapping)
+                ImportSource.XIAOXING_XLS -> parseXiaoxingXls(section, rows.size, mapping)
                 else -> parseGeneric(section, rows.size, mapping, source)
             }
             rows.addAll(parsed.first)
@@ -132,7 +132,7 @@ object BillParser {
 
     // ---------------- 小星记账 ----------------
 
-    private fun parseXxjz(table: RawTable, offset: Int, mapping: FieldMap?): Pair<List<ParsedRow>, Int> {
+    private fun parseXiaoxingXls(table: RawTable, offset: Int, mapping: FieldMap?): Pair<List<ParsedRow>, Int> {
         val typeBySheet = typeOfSheet(table.name)
         val headerIndex = table.headerRowIndex(
             listOf("日期", "金额", "分类", "类别", "账户", "备注")

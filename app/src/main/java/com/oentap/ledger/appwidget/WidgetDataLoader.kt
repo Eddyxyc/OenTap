@@ -97,7 +97,6 @@ object WidgetDataLoader {
             if (settings.hideAmount) HIDE_TEXT else formatAmount(value(type))
 
         /**
-         * 原版 com.cxincx.xxjz.utils.b.g(double)：
          * |v| ≥ 1e8 用「亿」，|v| < 1e6 用千分位（###,##0.00），其余用「万」。
          * 组件上 1000 元要显示 1,000.00，不能沿用记账页的 AmountUtils.compact。
          */

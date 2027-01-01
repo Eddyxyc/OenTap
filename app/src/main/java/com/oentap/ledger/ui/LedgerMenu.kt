@@ -25,14 +25,14 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 internal fun MenuGlyph(icon: Int, accent: Color) {
     Box(Modifier.size(32.dp).background(accent, RoundedCornerShape(10.dp)), Alignment.Center) {
-        Icon(painterResource(icon), null, Modifier.size(21.dp), tint = Color.White)
+        Icon(painterResource(icon), null, Modifier.size(21.dp), tint = if (accent == MiuixTheme.colorScheme.primary) MiuixTheme.colorScheme.onPrimary else Color.White)
     }
 }
 
 @Composable
 internal fun LedgerMenu(days: Int, onChoose: (Int) -> Unit) {
     val colors = MiuixTheme.colorScheme
-    val blue = Color(0xFF2975F4)
+    val accent = MiuixTheme.colorScheme.primary
     val iris = Color(0xFF7764DF)
     val teal = Color(0xFF0DA38B)
     val coral = Color(0xFFEB704F)
@@ -60,7 +60,7 @@ internal fun LedgerMenu(days: Int, onChoose: (Int) -> Unit) {
         }
         item {
             Card {
-                Entry(R.id.navigation_auto, R.string.notify_channel_auto_create, R.drawable.ot_bolt, blue)
+                Entry(R.id.navigation_auto, R.string.notify_channel_auto_create, R.drawable.ot_bolt, accent)
                 Entry(R.id.navigation_cycle, R.string.cycle_title, R.drawable.ot_cycle, iris)
                 Entry(R.id.navigation_bx, R.string.bx_action_name, R.drawable.ot_receipt, teal)
                 Entry(R.id.navigation_pre, R.string.pre_title, R.drawable.ot_swap, coral)
@@ -68,7 +68,7 @@ internal fun LedgerMenu(days: Int, onChoose: (Int) -> Unit) {
         }
         item {
             Card {
-                Entry(R.id.navigation_export, R.string.menu_export, R.drawable.ot_archive, blue)
+                Entry(R.id.navigation_export, R.string.menu_export, R.drawable.ot_archive, accent)
                 Entry(R.id.navigation_backup, R.string.menu_backup, R.drawable.ot_cloud, teal)
                 Entry(R.id.navigation_recycle, R.string.menu_recycle, R.drawable.ot_trash, Color(0xFF74849F))
             }
@@ -76,8 +76,8 @@ internal fun LedgerMenu(days: Int, onChoose: (Int) -> Unit) {
         item {
             Card {
                 Entry(R.id.navigation_setting, R.string.menu_setting, R.drawable.ot_tune, Color(0xFF607493))
-                Entry(R.id.navigation_feedback, R.string.menu_feedback, R.drawable.ot_help, iris)
-                Entry(R.id.navigation_vip, R.string.menu_vip_active, R.drawable.ot_info, blue)
+                Entry(R.id.navigation_help, R.string.menu_help, R.drawable.ot_help, iris)
+                Entry(R.id.navigation_vip, R.string.menu_vip_active, R.drawable.ot_info, accent)
             }
         }
     }
