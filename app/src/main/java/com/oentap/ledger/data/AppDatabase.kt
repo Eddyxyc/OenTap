@@ -9,6 +9,9 @@ import com.oentap.ledger.data.dao.AccountBookDao
 import com.oentap.ledger.data.dao.AccountDao
 import com.oentap.ledger.data.dao.AppConfigDao
 import com.oentap.ledger.data.dao.BudgetDao
+import com.oentap.ledger.data.dao.BudgetGroupDao
+import com.oentap.ledger.data.dao.ItemTypeShopMapDao
+import com.oentap.ledger.data.dao.AccountBalanceEditDao
 import com.oentap.ledger.data.dao.CategoryDao
 import com.oentap.ledger.data.dao.ConfigDao
 import com.oentap.ledger.auto.data.AutoDao
@@ -31,6 +34,9 @@ import com.oentap.ledger.data.entity.AccountBookEntity
 import com.oentap.ledger.data.entity.AccountEntity
 import com.oentap.ledger.data.entity.AppConfigEntity
 import com.oentap.ledger.data.entity.BudgetItemEntity
+import com.oentap.ledger.data.entity.BudgetGroupEntity
+import com.oentap.ledger.data.entity.ItemTypeShopMapEntity
+import com.oentap.ledger.data.entity.AccountBalanceEditEntity
 import com.oentap.ledger.data.entity.AutoAccountMapEntity
 import com.oentap.ledger.data.entity.AutoBookMapEntity
 import com.oentap.ledger.data.entity.AutoDraftEntity
@@ -72,6 +78,7 @@ import com.oentap.ledger.data.entity.TypeMapEntity
         LocationEntity::class,
         DetailLinkEntity::class,
         BudgetItemEntity::class,
+        BudgetGroupEntity::class,
         ChartSummaryEntity::class,
         ConfigEntity::class,
         AppConfigEntity::class,
@@ -87,9 +94,11 @@ import com.oentap.ledger.data.entity.TypeMapEntity
         AutoTagMapEntity::class,
         TypeMapEntity::class,
         ImportTypeMapEntity::class,
-        ImportBatchEntity::class
+        ImportBatchEntity::class,
+        ItemTypeShopMapEntity::class,
+        AccountBalanceEditEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -111,6 +120,9 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun importTypeMapDao(): ImportTypeMapDao
     abstract fun importBatchDao(): ImportBatchDao
     abstract fun budgetDao(): BudgetDao
+    abstract fun budgetGroupDao(): BudgetGroupDao
+    abstract fun itemTypeShopMapDao(): ItemTypeShopMapDao
+    abstract fun accountBalanceEditDao(): AccountBalanceEditDao
     abstract fun configDao(): ConfigDao
     abstract fun appConfigDao(): AppConfigDao
     abstract fun currencyDao(): CurrencyDao
@@ -189,6 +201,32 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v6 -> v7：预算分组、类别到商家记忆和余额调整默认勾选状态。 */
+        private val MIGRATION_6_7 = object : androidx.room.migration.Migration(6, 7) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `budget_group` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`bookId` INTEGER NOT NULL, " +
+                        "`name` TEXT NOT NULL, " +
+                        "`isDelete` INTEGER NOT NULL, " +
+                        "`order` INTEGER NOT NULL)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_budget_group_bookId` ON `budget_group` (`bookId`)")
+                db.execSQL("ALTER TABLE `budget_item` ADD COLUMN `groupId` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `item_type_shop_map` (" +
+                        "`itemTypeId` INTEGER NOT NULL, `shopId` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`itemTypeId`))"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `account_balance_edit` (" +
+                        "`accountId` INTEGER NOT NULL, `isCheck` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`accountId`))"
+                )
+            }
+        }
+
         @Volatile
         private var instance: AppDatabase? = null
 
@@ -198,7 +236,9 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     DB_NAME
-                ).addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                ).addMigrations(
+                    MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7
+                )
             // v1 的 schema 已不可考（早期开发版），只对它保留破坏性升级；
             // v2 -> v3 是新增 type_map，走真实迁移，不丢用户数据。
             .fallbackToDestructiveMigrationFrom(1)

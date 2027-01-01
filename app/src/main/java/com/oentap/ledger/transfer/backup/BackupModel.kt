@@ -4,6 +4,9 @@ import com.oentap.ledger.data.entity.AccountBookEntity
 import com.oentap.ledger.data.entity.AccountEntity
 import com.oentap.ledger.data.entity.AppConfigEntity
 import com.oentap.ledger.data.entity.BudgetItemEntity
+import com.oentap.ledger.data.entity.BudgetGroupEntity
+import com.oentap.ledger.data.entity.AccountBalanceEditEntity
+import com.oentap.ledger.data.entity.ItemTypeShopMapEntity
 import com.oentap.ledger.data.entity.CategoryEntity
 import com.oentap.ledger.data.entity.ChartSummaryEntity
 import com.oentap.ledger.data.entity.ConfigEntity
@@ -49,6 +52,8 @@ data class BackupSnapshot(
     /** 回收站里的明细（isDelete = true）。 */
     val deletedDetails: List<DetailEntity> = emptyList(),
     val budgets: List<BudgetItemEntity> = emptyList(),
+    /** 预算分组（v8 起；原版 BudgetGroupEntity）。 */
+    val budgetGroups: List<BudgetGroupEntity> = emptyList(),
     val currencies: List<CurrencyEntity> = emptyList(),
     val config: ConfigEntity? = null,
     val appConfig: List<AppConfigEntity> = emptyList(),
@@ -66,6 +71,10 @@ data class BackupSnapshot(
     val cycles: List<com.oentap.ledger.data.entity.CycleEntity> = emptyList(),
     /** 类别 → 上次使用的账户/角色（v6 起；原版 ItemTypeAccountMap/ItemTypeMemberMap）。 */
     val typeMaps: List<com.oentap.ledger.data.entity.TypeMapEntity> = emptyList(),
+    /** 类别到商家的记忆（v8 起；原版 ItemTypeShopMapEntity）。 */
+    val itemTypeShopMaps: List<ItemTypeShopMapEntity> = emptyList(),
+    /** 账户余额调整对话框的默认勾选状态（v8 起；原版 AccountBalanceEditEntity）。 */
+    val accountBalanceEdits: List<AccountBalanceEditEntity> = emptyList(),
     /** 自动记账文本映射（v6 起；原版 c3 的 TypeMap/AccountMap/... 六张表）。 */
     val autoTypeMaps: List<com.oentap.ledger.data.entity.AutoTypeMapEntity> = emptyList(),
     val autoAccountMaps: List<com.oentap.ledger.data.entity.AutoAccountMapEntity> = emptyList(),
@@ -84,6 +93,7 @@ data class BackupSnapshot(
         const val PREVIOUS_FORMAT = "xxjz-beta-backup"
 
         /**
+         * v8：快照新增预算分组、类别到商家记忆和余额调整默认勾选状态。
          * v7：快照新增导入批次历史（import_batch）。原版整库文件备份天然包含
          * `ImportBillEntity`，恢复后「导入管理」列表不丢；Beta 早前只备份明细，批次历史会丢。
          * v6：快照新增周期任务（cycle）、自动记账六张文本映射表与待确认草稿（auto_*）。
@@ -92,7 +102,7 @@ data class BackupSnapshot(
          * v3：备份容器从「纯 JSON」改为 ZIP（data.json + photo/ 账单图片），
          * 内容补上 app_config 全量键值。v1/v2 的旧 JSON 备份仍可直接恢复。
          */
-        const val VERSION = 7
+        const val VERSION = 8
 
         /**
          * 恢复时需要清空的表（本快照备份的这部分数据）。
@@ -121,6 +131,7 @@ data class BackupSnapshot(
             "member",
             "location",
             "detail_link",
+            "budget_group",
             "budget_item",
             "config",
             "currency",
@@ -137,7 +148,9 @@ data class BackupSnapshot(
             "auto_remark_map",
             "auto_shop_map",
             "auto_tag_map",
-            "auto_draft"
+            "auto_draft",
+            "item_type_shop_map",
+            "account_balance_edit"
         )
     }
 }

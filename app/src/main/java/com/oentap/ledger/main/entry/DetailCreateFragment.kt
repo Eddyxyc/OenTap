@@ -31,6 +31,7 @@ import com.oentap.ledger.data.AppDatabase
 import com.oentap.ledger.data.entity.AccountEntity
 import com.oentap.ledger.data.entity.CategoryEntity
 import com.oentap.ledger.data.entity.DetailEntity
+import com.oentap.ledger.data.entity.ItemTypeShopMapEntity
 import com.oentap.ledger.data.repo.EntryRepository
 import com.oentap.ledger.detail.widget.DetailActionChip
 import com.oentap.ledger.databinding.DetailCreateFragmentBinding
@@ -81,6 +82,7 @@ class DetailCreateFragment : XxFragment<DetailCreateFragmentBinding>() {
     /** 用户是否手动选过账户/角色：选过之后不再被「自动记忆」覆盖（原版 isSelectXXXFromUser）。 */
     private var accountPickedByUser = false
     private var memberPickedByUser = false
+    private var shopPickedByUser = false
 
     /** 标签弹窗里最后停留的分组（新建标签返回后重开弹窗时回到该分组）。 */
     private var pendingTagGroupId = 0L
@@ -180,6 +182,7 @@ class DetailCreateFragment : XxFragment<DetailCreateFragmentBinding>() {
 
         accountPickedByUser = savedInstanceState?.getBoolean("accountPickedByUser") == true
         memberPickedByUser = savedInstanceState?.getBoolean("memberPickedByUser") == true
+        shopPickedByUser = savedInstanceState?.getBoolean("shopPickedByUser") == true
 
         // 原版借贷页不注册分类点击（DetailCreateFragment.java:599-607）
         binding.layoutType.setOnClickListener { if (mode != 3) showTypeDialog() }
@@ -218,6 +221,7 @@ class DetailCreateFragment : XxFragment<DetailCreateFragmentBinding>() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean("accountPickedByUser", accountPickedByUser)
         outState.putBoolean("memberPickedByUser", memberPickedByUser)
+        outState.putBoolean("shopPickedByUser", shopPickedByUser)
         super.onSaveInstanceState(outState)
     }
 
@@ -420,6 +424,12 @@ class DetailCreateFragment : XxFragment<DetailCreateFragmentBinding>() {
     }
 
     private fun selectTypeItem(item: CommonTypeItem) {
+        val categoryChanged = tab.itemTypeId != item.itemTypeId
+        if (categoryChanged) {
+            state.shopId = 0L
+            state.shopName = ""
+            shopPickedByUser = false
+        }
         tab.typeId = item.typeId
         tab.typeName = item.typeName
         tab.itemTypeId = item.itemTypeId
@@ -442,29 +452,37 @@ class DetailCreateFragment : XxFragment<DetailCreateFragmentBinding>() {
         val itemTypeId = tab.itemTypeId
         if (itemTypeId <= 0L) return
         val settings = Settings.get(requireContext())
-        if (!settings.changeAccountByType && !settings.changeMemberByType) return
         val context = requireContext()
         viewLifecycleOwner.lifecycleScope.launch {
-            val map = runCatching { AppDatabase.get(context).typeMapDao().find(itemTypeId) }.getOrNull()
-                ?: return@launch
+            val db = AppDatabase.get(context)
+            val map = runCatching { db.typeMapDao().find(itemTypeId) }.getOrNull()
+            val shopMap = runCatching { db.itemTypeShopMapDao().find(itemTypeId) }.getOrNull()
             var changed = false
             // 原版只对支出/收入（DetailCreateFragmentViewModel.loadAccount 前两个分支）
             // 用「类别默认账户」；转账/借贷的账户由各自的 loadAccount 分支决定，不读映射。
             if ((detailType() == 0 || detailType() == 1) &&
-                settings.changeAccountByType && !accountPickedByUser && map.accountId > 0L
+                settings.changeAccountByType && !accountPickedByUser && ((map?.accountId ?: 0L) > 0L)
             ) {
-                val account = state.accounts.firstOrNull { it.id == map.accountId }
+                val account = state.accounts.firstOrNull { it.id == map?.accountId }
                 if (account != null && tab.accountId != account.id) {
                     tab.accountId = account.id
                     changed = true
                 }
             }
-            if (settings.changeMemberByType && !memberPickedByUser && !map.memberIds.isNullOrBlank()) {
+            if (settings.changeMemberByType && !memberPickedByUser && !map?.memberIds.isNullOrBlank()) {
                 val ids = map.memberIds.orEmpty().split(",").mapNotNull { it.trim().toLongOrNull() }
                 val picked = members.filter { it.id in ids }
                 if (picked.isNotEmpty() && tab.memberIds != picked.map { it.id }) {
                     tab.memberIds = picked.map { it.id }
                     tab.memberName = picked.joinToString(",") { it.name }
+                    changed = true
+                }
+            }
+            if (!shopPickedByUser && state.shopId == 0L && ((shopMap?.shopId ?: 0L) > 0L)) {
+                val shop = shops.firstOrNull { it.id == shopMap?.shopId && !it.isDelete }
+                if (shop != null) {
+                    state.shopId = shop.id
+                    state.shopName = shop.name
                     changed = true
                 }
             }
@@ -1430,6 +1448,16 @@ class DetailCreateFragment : XxFragment<DetailCreateFragmentBinding>() {
                     val shop = options.firstOrNull { it.id == ids.firstOrNull() }
                     state.shopId = shop?.id ?: 0L
                     state.shopName = shop?.name.orEmpty()
+                    shopPickedByUser = true
+                    viewLifecycleOwner.lifecycleScope.launch {
+                        val dao = AppDatabase.get(context).itemTypeShopMapDao()
+                        val itemTypeId = tab.itemTypeId
+                        if (itemTypeId > 0L && shop != null) {
+                            dao.put(ItemTypeShopMapEntity(itemTypeId, shop.id))
+                        } else if (itemTypeId > 0L) {
+                            dao.delete(itemTypeId)
+                        }
+                    }
                     render()
                 }
             }

@@ -57,6 +57,9 @@ data class BudgetGroup(
     /** 0 月 / 1 年 / 2 周 / -1 自定义（一次性） */
     val dateType: Int,
     val items: MutableList<BudgetItemEntity> = mutableListOf(),
+    /** 数据库中的预算分组 id，0 表示按周期的兼容分组。 */
+    val groupId: Long = 0L,
+    val groupOrder: Long = 0L,
     /** 是否展开 */
     var expanded: Boolean = true
 ) {

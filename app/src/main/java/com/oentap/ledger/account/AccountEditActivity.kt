@@ -186,7 +186,7 @@ class AccountEditActivity : XxSettingActivity() {
 
         binding.switchRecord.setChecked(account.isRecordNetAssets)
         binding.switchHide.setChecked(account.isHide)
-        binding.switchHideAuto.isChecked = account.hideType == AccountEntity.HIDE_TYPE_BALANCE_EQUAL_ZERO
+        binding.switchHideAuto.setChecked(account.hideType == AccountEntity.HIDE_TYPE_BALANCE_EQUAL_ZERO)
         binding.switchInclude.setChecked(account.isInclude)
         binding.switchRanking.setChecked(!account.isNotRanking)
 

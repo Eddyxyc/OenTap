@@ -51,7 +51,7 @@
             <com.oentap.ledger.widget.CommonSettingTextView android:id="@id/layout_book" android:layout_width="fill_parent" android:layout_height="wrap_content" app:sub_title_text="@string/account_create_book_sub" app:title_text="@string/account_create_book" />
             <com.oentap.ledger.widget.CommonSettingSwitch android:id="@id/switch_record" android:layout_width="fill_parent" android:layout_height="wrap_content" app:cs_title="@string/account_create_record" />
             <com.oentap.ledger.widget.CommonSettingSwitch android:id="@id/switch_hide" android:layout_width="fill_parent" android:layout_height="wrap_content" app:cs_title="@string/account_hidden" />
-            <com.google.android.material.checkbox.MaterialCheckBox android:id="@id/switch_hide_auto" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="16.0dip" android:text="@string/account_hidden_auto" />
+            <com.oentap.ledger.widget.CommonSettingCheckbox android:id="@id/switch_hide_auto" android:layout_width="fill_parent" android:layout_height="wrap_content" app:cc_title="@string/account_hidden_auto" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/account_create_other" style="@style/OenTapFormTitle" />

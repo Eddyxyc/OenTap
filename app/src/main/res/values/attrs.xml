@@ -182,6 +182,10 @@
         <attr name="cs_tip_title" format="string" />
         <attr name="cs_title" format="string" />
     </declare-styleable>
+    <declare-styleable name="CommonSettingCheckbox">
+        <attr name="cc_sub_title" format="string" />
+        <attr name="cc_title" format="string" />
+    </declare-styleable>
     <declare-styleable name="CommonSettingTextView">
         <attr name="ct_popup_mode" format="boolean" />
         <attr name="ct_tip_text" format="string" />

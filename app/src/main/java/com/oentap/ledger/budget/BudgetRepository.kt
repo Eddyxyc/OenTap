@@ -29,6 +29,7 @@ class BudgetRepository(
     /** 保存预算（新建 / 编辑）；speeding / todaySpeeding 是运行时值，不落库。 */
     suspend fun save(item: BudgetItemEntity): Long {
         val now = System.currentTimeMillis()
+        if (item.groupId <= 0L) item.groupId = ensureDefaultGroup(item.bookId)
         item.speeding = 0.0
         item.todaySpeeding = 0.0
         if (item.isCarryOver) {
@@ -99,23 +100,50 @@ class BudgetRepository(
         val repeatItems = if (dateType == DATE_TYPE_CUSTOM) emptyList()
         else hideFiltered.filter { it.isRepeat && (dateType == DATE_TYPE_ALL || it.type == dateType) }
 
+        val customItems = if (dateType == DATE_TYPE_CUSTOM || dateType == DATE_TYPE_ALL) {
+            hideFiltered.filter { !it.isRepeat }
+        } else emptyList()
+        val allItems = repeatItems + customItems
+        val knownGroups = db.budgetGroupDao().list(bookId).associateBy { it.id }
+        val namedItems = allItems.filter { it.groupId > 0L && knownGroups.containsKey(it.groupId) }
         val groups = mutableListOf<BudgetGroup>()
-        repeatItems.groupBy { it.type }.forEach { (type, items) ->
-            groups.add(BudgetGroup(title = groupTitle(type, detailType), dateType = type, items = items.toMutableList()))
-        }
-        if (dateType == DATE_TYPE_CUSTOM || dateType == DATE_TYPE_ALL) {
-            val customItems = hideFiltered.filter { !it.isRepeat }
-            if (customItems.isNotEmpty()) {
+        if (namedItems.isNotEmpty()) {
+            namedItems.groupBy { it.groupId }.forEach { (groupId, items) ->
+                val group = knownGroups.getValue(groupId)
+                val dateGroup = items.minByOrNull {
+                    if (it.isRepeat) BudgetGroup.sortWeight(it.type) else BudgetGroup.sortWeight(DATE_TYPE_CUSTOM)
+                }
                 groups.add(
                     BudgetGroup(
-                        title = context.getString(R.string.custom),
-                        dateType = DATE_TYPE_CUSTOM,
-                        items = customItems.toMutableList()
+                        title = group.name,
+                        dateType = if (dateGroup?.isRepeat == true) dateGroup.type else DATE_TYPE_CUSTOM,
+                        items = items.toMutableList(),
+                        groupId = group.id,
+                        groupOrder = group.order
                     )
                 )
             }
         }
-        groups.sortBy { BudgetGroup.sortWeight(it.dateType) }
+        val namedIds = namedItems.mapTo(mutableSetOf()) { it.id }
+        val ungrouped = allItems.filter { it.id !in namedIds }
+        ungrouped.filter { it.isRepeat }.groupBy { it.type }.forEach { (type, items) ->
+            groups.add(BudgetGroup(title = groupTitle(type, detailType), dateType = type, items = items.toMutableList()))
+        }
+        val ungroupedCustom = ungrouped.filter { !it.isRepeat }
+        if (ungroupedCustom.isNotEmpty()) {
+            groups.add(
+                BudgetGroup(
+                    title = context.getString(R.string.custom),
+                    dateType = DATE_TYPE_CUSTOM,
+                    items = ungroupedCustom.toMutableList()
+                )
+            )
+        }
+        groups.sortWith(
+            compareBy<BudgetGroup> { if (it.groupId > 0L) 0 else 1 }
+                .thenBy { if (it.groupId > 0L) it.groupOrder else BudgetGroup.sortWeight(it.dateType) }
+                .thenBy { BudgetGroup.sortWeight(it.dateType) }
+        )
 
         val items = groups.flatMap { it.items }
         val details = loadDetails(bookId, items, year, month, startDay, weekDay)
@@ -186,6 +214,7 @@ class BudgetRepository(
         val (start, next) = DateUtils.monthRange(year, month, 1)
         return BudgetItemEntity(
             bookId = bookId,
+            groupId = ensureDefaultGroup(bookId),
             name = "本月预算",
             icon = "iw7c_155",
             amount = 0.0,
@@ -230,6 +259,18 @@ class BudgetRepository(
             context.getString(if (detailType == 0) R.string.budget_type_week else R.string.budget_type_week2)
         else ->
             context.getString(if (detailType == 0) R.string.budget_type_month else R.string.budget_type_month2)
+    }
+
+    private suspend fun ensureDefaultGroup(bookId: Long): Long {
+        val existing = db.budgetGroupDao().findByName(bookId, "默认")
+        if (existing != null && !existing.isDelete) return existing.id
+        if (existing != null) {
+            db.budgetGroupDao().update(existing.copy(isDelete = false))
+            return existing.id
+        }
+        return db.budgetGroupDao().insert(
+            com.oentap.ledger.data.entity.BudgetGroupEntity(bookId = bookId, name = "默认", order = 0)
+        )
     }
 
     companion object {

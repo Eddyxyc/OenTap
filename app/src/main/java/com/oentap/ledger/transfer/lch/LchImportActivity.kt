@@ -252,7 +252,7 @@ class LchImportActivity : GlassPage() {
                         }
                     }
                     if (data.deleted > 0) {
-                        Text("已跳过回收站中的 ${data.deleted} 笔记录", group.padding(horizontal = 8.dp),
+                        Text("将一并恢复回收站中的 ${data.deleted} 笔记录", group.padding(horizontal = 8.dp),
                             fontSize = 14.sp, color = colors.onSurfaceVariantSummary)
                     }
                 }
@@ -409,12 +409,14 @@ class LchImportActivity : GlassPage() {
                             else LocalBackupStore.openInput(applicationContext, fileName)
                         if (stream == null) throw ImportProblem("无法打开文件，请重新选择。")
                         val parsed = stream.use { LchArchive.read(cacheDir, it, key) }
-                        LchImporter(db, parsed).ensureNew()
+                        LchImporter(db, parsed, context = this@LchImportActivity).ensureNew()
                         parsed
                     }
                 } else {
                     val photoSink = LchPhotoImporter(applicationContext, selectedPhotos, data.fingerprint)
-                    val result = withContext(Dispatchers.IO) { LchImporter(db, data, photoSink).save() }
+                    val result = withContext(Dispatchers.IO) {
+                        LchImporter(db, data, photoSink, this@LchImportActivity).save()
+                    }
                     Settings.get(this@LchImportActivity).currentBookId = result.bookId
                     MemberNamesCache.refreshAsync(applicationContext)
                     runCatching { AppWidget.refresh(applicationContext) }

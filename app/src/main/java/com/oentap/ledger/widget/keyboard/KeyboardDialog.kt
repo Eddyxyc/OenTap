@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -21,8 +22,9 @@ import com.oentap.ledger.core.util.AmountUtils
 import com.oentap.ledger.ui.AmountLabel
 import com.oentap.ledger.ui.PickerPanel
 import com.oentap.ledger.ui.ledgerContent
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 输入时在键盘上方显示原始数字，保留刚输入的负号、小数点和末尾的零。 */
@@ -31,11 +33,12 @@ class KeyboardDialog(
     @StringRes titleRes: Int,
     initial: Double,
     supportNegative: Boolean,
-    showBalanceEdit: Boolean = false
+    showBalanceEdit: Boolean = false,
+    initialBalanceEdit: Boolean = false
 ) : BottomSheetDialog(context) {
     private val keyboard = KeyboardWidget(this.context)
     private var preview by mutableStateOf(AmountUtils.plain(initial))
-    private var balanceEdit by mutableStateOf(false)
+    private var balanceEdit by mutableStateOf(initialBalanceEdit)
     private var onConfirm: ((Boolean, Boolean) -> Unit)? = null
     private var onTextChange: ((String) -> Unit)? = null
 
@@ -63,9 +66,17 @@ class KeyboardDialog(
                         AmountLabel(preview, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                             34.sp, MiuixTheme.colorScheme.primary, TextAlign.End)
                         if (showBalanceEdit) {
-                            SwitchPreference(title = context.getString(R.string.account_edit_amount),
-                                summary = "原金额 " + AmountUtils.grouped(initial), checked = balanceEdit,
-                                onCheckedChange = { balanceEdit = it })
+                            BasicComponent(
+                                title = context.getString(R.string.account_edit_amount),
+                                summary = "原金额 " + AmountUtils.grouped(initial),
+                                onClick = { balanceEdit = !balanceEdit },
+                                endActions = {
+                                    Checkbox(
+                                        state = ToggleableState(balanceEdit),
+                                        onClick = null
+                                    )
+                                }
+                            )
                         }
                     }
                     AndroidView(factory = { keyboard }, modifier = Modifier.fillMaxWidth())

@@ -37,6 +37,10 @@ interface CategoryDao {
     @Query("SELECT * FROM category WHERE isDelete = 0 ORDER BY \"order\", id")
     suspend fun all(): List<CategoryEntity>
 
+    /** Full table view used by .lch import so soft-deleted source categories can be restored. */
+    @Query("SELECT * FROM category ORDER BY \"order\", id")
+    suspend fun allIncludingDeleted(): List<CategoryEntity>
+
     @Query("SELECT * FROM category WHERE isDelete = 0 AND detailType = :detailType ORDER BY \"order\", id")
     suspend fun list(detailType: Int): List<CategoryEntity>
 
@@ -64,6 +68,10 @@ interface SubCategoryDao {
     @Query("SELECT * FROM sub_category WHERE isDelete = 0 ORDER BY \"order\", id")
     suspend fun all(): List<SubCategoryEntity>
 
+    /** Full table view used by .lch import so soft-deleted source sub-categories can be restored. */
+    @Query("SELECT * FROM sub_category ORDER BY \"order\", id")
+    suspend fun allIncludingDeleted(): List<SubCategoryEntity>
+
     @Query("SELECT * FROM sub_category WHERE id = :id")
     suspend fun find(id: Long): SubCategoryEntity?
 
@@ -85,6 +93,10 @@ interface AccountBookDao {
     @Query("SELECT * FROM account_book WHERE isDelete = 0 AND id = :id")
     suspend fun find(id: Long): AccountBookEntity?
 
+    /** Full table lookup used by import/restore paths that must update a deleted book. */
+    @Query("SELECT * FROM account_book WHERE id = :id")
+    suspend fun findAny(id: Long): AccountBookEntity?
+
     @Query("SELECT * FROM account_book WHERE isDelete = 0 ORDER BY \"order\", id")
     suspend fun all(): List<AccountBookEntity>
 
@@ -103,6 +115,10 @@ interface TagDao {
     @Query("SELECT * FROM tag WHERE isDelete = 0 ORDER BY \"order\", id")
     suspend fun all(): List<TagEntity>
 
+    /** Full table view used by .lch import so soft-deleted source tags can be restored. */
+    @Query("SELECT * FROM tag ORDER BY \"order\", id")
+    suspend fun allIncludingDeleted(): List<TagEntity>
+
     @Query("SELECT * FROM tag WHERE id = :id")
     suspend fun find(id: Long): TagEntity?
 
@@ -120,6 +136,13 @@ interface TagGroupDao {
 
     @Query("SELECT * FROM tag_group WHERE isDelete = 0 ORDER BY \"order\", id")
     suspend fun all(): List<TagGroupEntity>
+
+    /** Full table view used by .lch import so soft-deleted source tag groups can be restored. */
+    @Query("SELECT * FROM tag_group ORDER BY \"order\", id")
+    suspend fun allIncludingDeleted(): List<TagGroupEntity>
+
+    @Query("SELECT * FROM tag_group WHERE id = :id")
+    suspend fun find(id: Long): TagGroupEntity?
 }
 
 @Dao
@@ -132,6 +155,10 @@ interface ShopDao {
 
     @Query("SELECT * FROM shop WHERE isDelete = 0 ORDER BY \"order\", id")
     suspend fun all(): List<ShopEntity>
+
+    /** Full table view used by .lch import so soft-deleted source shops can be restored. */
+    @Query("SELECT * FROM shop ORDER BY \"order\", id")
+    suspend fun allIncludingDeleted(): List<ShopEntity>
 
     @Query("SELECT * FROM shop WHERE id = :id")
     suspend fun find(id: Long): ShopEntity?
@@ -150,6 +177,13 @@ interface ShopGroupDao {
 
     @Query("SELECT * FROM shop_group WHERE isDelete = 0 ORDER BY \"order\", id")
     suspend fun all(): List<ShopGroupEntity>
+
+    /** Full table view used by .lch import so soft-deleted source shop groups can be restored. */
+    @Query("SELECT * FROM shop_group ORDER BY \"order\", id")
+    suspend fun allIncludingDeleted(): List<ShopGroupEntity>
+
+    @Query("SELECT * FROM shop_group WHERE id = :id")
+    suspend fun find(id: Long): ShopGroupEntity?
 }
 
 @Dao
@@ -162,6 +196,10 @@ interface MemberDao {
 
     @Query("SELECT * FROM member WHERE isDelete = 0 ORDER BY \"order\", id")
     suspend fun all(): List<MemberEntity>
+
+    /** Full table view used by .lch import so soft-deleted source members can be restored. */
+    @Query("SELECT * FROM member ORDER BY \"order\", id")
+    suspend fun allIncludingDeleted(): List<MemberEntity>
 
     @Query("SELECT * FROM member WHERE id = :id")
     suspend fun find(id: Long): MemberEntity?

@@ -65,6 +65,7 @@ class BackupManager(private val context: Context) {
             }
             budgets.addAll(db.budgetDao().list(book.id))
         }
+        val budgetGroups = db.budgetGroupDao().all()
         BackupSnapshot(
             appVersion = BuildConfig.VERSION_NAME,
             createdAt = System.currentTimeMillis(),
@@ -81,6 +82,7 @@ class BackupManager(private val context: Context) {
             details = details,
             deletedDetails = deleted,
             budgets = budgets,
+            budgetGroups = budgetGroups,
             currencies = db.currencyDao().all(),
             config = db.configDao().get(),
             appConfig = db.appConfigDao().all(),
@@ -98,7 +100,9 @@ class BackupManager(private val context: Context) {
             autoRemarkMaps = db.autoDao().allRemarkMapsAll(),
             autoShopMaps = db.autoDao().allShopMaps(),
             autoTagMaps = db.autoDao().allTagMaps(),
-            autoDrafts = db.autoDao().drafts()
+            autoDrafts = db.autoDao().drafts(),
+            itemTypeShopMaps = db.itemTypeShopMapDao().all(),
+            accountBalanceEdits = db.accountBalanceEditDao().all()
         )
     }
 
@@ -264,6 +268,11 @@ class BackupManager(private val context: Context) {
                     if (table == "import_type_map" && snapshot.version < 5) return@forEach
                     // import_batch 是 v7 才进快照的：旧备份不清，否则「导入管理」历史被抹掉
                     if (table == "import_batch" && snapshot.version < 7) return@forEach
+                    // v8 新增的三张记忆/分组表：旧备份不清，保留当前设备已有数据。
+                    if (snapshot.version < 8 && (
+                        table == "budget_group" || table == "item_type_shop_map" ||
+                        table == "account_balance_edit"
+                    )) return@forEach
                     // v6 新增的周期/自动记账/类别记忆表：旧备份不动，避免抹掉现有映射
                     if (snapshot.version < 6 && (table == "cycle" || table == "type_map" || table.startsWith("auto_"))) return@forEach
                     try {
@@ -282,6 +291,7 @@ class BackupManager(private val context: Context) {
                 snapshot.shops.forEach { db.shopDao().insert(it) }
                 snapshot.members.forEach { db.memberDao().insert(it) }
                 snapshot.currencies.forEach { db.currencyDao().insert(it) }
+                if (snapshot.version >= 8) snapshot.budgetGroups.forEach { db.budgetGroupDao().insert(it) }
                 snapshot.budgets.forEach { db.budgetDao().insert(it) }
                 snapshot.details.forEach { db.detailDao().insert(it) }
                 snapshot.deletedDetails.forEach { db.detailDao().insert(it) }
@@ -304,6 +314,10 @@ class BackupManager(private val context: Context) {
                 snapshot.autoShopMaps.forEach { db.autoDao().putShopMap(it) }
                 snapshot.autoTagMaps.forEach { db.autoDao().putTagMap(it) }
                 snapshot.autoDrafts.forEach { db.autoDao().putDraft(it) }
+                if (snapshot.version >= 8) {
+                    snapshot.itemTypeShopMaps.forEach { db.itemTypeShopMapDao().put(it) }
+                    snapshot.accountBalanceEdits.forEach { db.accountBalanceEditDao().put(it) }
+                }
             }
             // 恢复后刷新桌面小组件（原版恢复完同样会调 AppWidget.b()）
             com.oentap.ledger.appwidget.AppWidgetRefresher.refresh(context)

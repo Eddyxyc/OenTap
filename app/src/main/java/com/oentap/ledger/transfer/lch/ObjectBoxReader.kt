@@ -226,7 +226,13 @@ internal class ObjectBoxReader(private val input: ByteBuffer) {
             "AutoRemarkMapEntity", "AutoShopMapEntity", "AutoTagMapEntity",
             "ItemTypeAccountMapEntity", "ItemTypeMemberMapEntity",
             "ItemTypeShopMapEntity", "ImportTypeMapEntity", "DetailLinkEntity",
-            "LocationEntity"
+            "LocationEntity", "ConfigEntity", "CommonRemarkEntity",
+            "CommonFilterEntity", "SmsEntity", "AutoDraftEntity",
+            "CreditManageFeeEntity", "AccountBalanceNotifyEntity",
+            "AccountBalanceEditEntity", "DetailRestartConfig",
+            "AccountGroupEntity", "CurrencyEntity", "AppConfigEntity",
+            "ChartSummaryEntity", "ImportBillEntity", "BudgetEntity",
+            "SearchHistoryEntity"
         )
         private val RELATION_FIELDS = mapOf(
             1 to ("DetailEntity" to "memberIds"),

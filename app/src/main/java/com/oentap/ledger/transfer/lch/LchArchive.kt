@@ -14,16 +14,16 @@ internal data class LchPreview(
     val fingerprint: String,
     val rows: Map<String, List<LchRow>>,
     val books: Map<Long, List<LchRow>>,
-    val deleted: Int
+    /** Number of source detail rows that were soft-deleted. Kept fourth for test and caller compatibility. */
+    val deleted: Int = 0,
+    /** Soft-deleted detail rows grouped by source book. */
+    val deletedBooks: Map<Long, List<LchRow>> = emptyMap()
 ) {
+    /** Number of active detail rows shown in the import confirmation. */
     val count = books.values.sumOf { it.size }
     private val bookNames = rows["AccountBookEntity"].orEmpty().associate { it.id to it.text("name") }
     val sourceBookIds: List<Long> by lazy {
-        val deleted = rows["AccountBookEntity"].orEmpty()
-            .filter { it.flag("isDelete") }
-            .mapTo(mutableSetOf()) { it.id }
         val declared = rows["AccountBookEntity"].orEmpty()
-            .filterNot { it.flag("isDelete") }
             .sortedWith(compareBy<LchRow> { it.long("order") }.thenBy { it.id })
             .map { it.id }
         val referenced = rows.values.asSequence()
@@ -33,12 +33,12 @@ internal data class LchPreview(
             }
             .filter { it > 0 }
             .toList()
-        (declared + books.keys + referenced)
-            .filter { it > 0 && it !in deleted }
+        (declared + books.keys + deletedBooks.keys + referenced)
+            .filter { it > 0 }
             .distinct()
     }
     val photoReferences by lazy {
-        val detailReferences = books.values.asSequence().flatten()
+        val detailReferences = (books.values.asSequence().flatten() + deletedBooks.values.asSequence().flatten())
             .flatMap { LchPhotos.parse(it.text("img")).asSequence() }
         val cycleReferences = rows["CycleEntity"].orEmpty().asSequence()
             .flatMap { LchPhotos.parse(LchCycleDataConverter.image(it.text("data"))).asSequence() }
@@ -51,7 +51,8 @@ internal data class LchPreview(
     }
     val remotePhotoCount by lazy { photoReferences.count { LchPhotos.isRemote(it) } }
     val photoDetailCount by lazy {
-        books.values.asSequence().flatten().count { LchPhotos.parse(it.text("img")).isNotEmpty() }
+        (books.values.asSequence().flatten() + deletedBooks.values.asSequence().flatten())
+            .count { LchPhotos.parse(it.text("img")).isNotEmpty() }
     }
     fun name(id: Long) = bookNames[id] ?: if (id == 0L) "导入账本" else "账本 $id"
 }
@@ -101,17 +102,28 @@ internal object LchArchive {
                 val fingerprint = MessageDigest.getInstance("SHA-256").digest(bytes)
                     .joinToString("") { "%02x".format(it) }
                 val rows = ObjectBoxReader(ByteBuffer.wrap(bytes)).read()
-                val deletedBooks = rows["AccountBookEntity"].orEmpty().filter { it.flag("isDelete") }.map { it.id }.toSet()
                 val all = rows["DetailEntity"].orEmpty()
-                val live = all.filterNot { it.flag("isDelete") || it.book in deletedBooks }
-                if (live.any { it.long("time") <= 0 || it.int("detailType") !in 0..4 || !it.amount("amount").isFinite() }) {
+                // Keep details from deleted source books as well. The target book is
+                // restored with isDelete=true, and its active/deleted details must
+                // remain available if the user later restores that book.
+                val live = all.filterNot { it.flag("isDelete") }
+                val deletedRows = all.filter { it.flag("isDelete") }
+                if (all.any { it.long("time") <= 0 || it.int("detailType") !in 0..4 || !it.amount("amount").isFinite() }) {
                     throw ImportProblem("备份包含无法识别的日期、金额或收支类型。")
                 }
                 val hasOther = rows.filterKeys { it != "DetailEntity" }.values.any { list ->
                     list.any { !it.flag("isDelete") }
                 }
-                if (live.isEmpty() && !hasOther) throw ImportProblem("备份中没有可导入的账单。")
-                LchPreview(fingerprint, rows - "DetailEntity", live.groupBy { it.book }, all.size - live.size)
+                if (live.isEmpty() && deletedRows.isEmpty() && !hasOther) {
+                    throw ImportProblem("备份中没有可导入的账单。")
+                }
+                LchPreview(
+                    fingerprint = fingerprint,
+                    rows = rows - "DetailEntity",
+                    books = live.groupBy { it.book },
+                    deletedBooks = deletedRows.groupBy { it.book },
+                    deleted = deletedRows.size
+                )
             } finally {
                 bytes.fill(0)
             }

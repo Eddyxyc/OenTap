@@ -44,6 +44,7 @@ internal object LchCycleDataConverter {
         source: String?,
         bookId: Long,
         mapId: (String, Long) -> Long,
+        mapCurrency: (Int) -> Int = { it },
         mapImage: (String?) -> String? = { it },
         fallbackTime: Long = System.currentTimeMillis()
     ): String? {
@@ -68,7 +69,7 @@ internal object LchCycleDataConverter {
             shopId = mapId("shop", root.firstLong("f1713u", "f2516u") ?: 0L),
             bookId = bookId,
             amount = root.firstDouble("g") ?: 0.0,
-            currency = root.firstInt("f1700h", "f2503h") ?: 0,
+            currency = mapCurrency(root.firstInt("f1700h", "f2503h") ?: 0),
             currencyAmount = root.firstDouble("f1709q", "f2512q") ?: 0.0,
             accountAmount = root.firstDouble("f1715x", "f2518x") ?: 0.0,
             accountAmount2 = root.firstDouble("f1716y", "f2519y") ?: 0.0,

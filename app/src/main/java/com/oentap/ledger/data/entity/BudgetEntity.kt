@@ -25,6 +25,8 @@ data class BudgetItemEntity(
     var transferValidTime: Long = 0,
     var nextCarryOverTime: Long = 0,
     var order: Long = 0,
+    /** 预算分组 id，0 表示尚未分组。 */
+    var groupId: Long = 0,
     var detailType: Int = 0,
     var isDefault: Boolean = false,
     var isHide: Boolean = false,

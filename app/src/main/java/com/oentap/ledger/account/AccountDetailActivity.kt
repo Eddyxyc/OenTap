@@ -503,7 +503,7 @@ class AccountDetailActivity : GlassViewActivity() {
     /**
      * 原版 AccountDetailActivity.saveBalance：
      * 勾选「将差额补记为收支」→ 写一条收入/支出明细；否则写系统「余额变更」明细
-     * （原版 c3.m.i）。原版还用 AccountBalanceEditEntity 持久化勾选态，本工程无该表。
+     * （原版 c3.m.i）。勾选态按账户持久化到 AccountBalanceEditEntity，下一次打开时沿用。
      */
     private fun saveBalance(input: String, adjust: Boolean) {
         val entity = account ?: return
@@ -586,22 +586,36 @@ class AccountDetailActivity : GlassViewActivity() {
         val header = headerBinding
         val label = if (credit) R.string.account_create_amount_credit else R.string.account_create_amount
         val initial = if (credit && balance != 0.0) -balance else balance
-        val dialog = KeyboardDialog(this, label, initial, supportNegative = true,
-            showBalanceEdit = entity.type != AccountEntity.TYPE_BORROW)
-        dialog.setOnDismissListener {
-            header?.layoutAmount?.visibility = View.VISIBLE
-            header?.tvAmount?.visibility = View.GONE
+        lifecycleScope.launch {
+            val checked = AppDatabase.get(this@AccountDetailActivity)
+                .accountBalanceEditDao().find(entity.id)?.isCheck ?: false
+            val dialog = KeyboardDialog(
+                this@AccountDetailActivity, label, initial, supportNegative = true,
+                showBalanceEdit = entity.type != AccountEntity.TYPE_BORROW,
+                initialBalanceEdit = checked
+            )
+            dialog.setOnDismissListener {
+                header?.layoutAmount?.visibility = View.VISIBLE
+                header?.tvAmount?.visibility = View.GONE
+            }
+            dialog.setKbOnTextChangeListener { value ->
+                header?.layoutAmount?.visibility = View.GONE
+                header?.tvAmount?.visibility = View.VISIBLE
+                header?.tvAmount?.text = value
+            }
+            dialog.setKbOnConfirmListener { _, _ ->
+                header?.tvAmount?.visibility = View.GONE
+                lifecycleScope.launch {
+                    AppDatabase.get(this@AccountDetailActivity).accountBalanceEditDao().put(
+                        com.oentap.ledger.data.entity.AccountBalanceEditEntity(
+                            entity.id, dialog.isBalanceEditChecked()
+                        )
+                    )
+                }
+                saveBalance(dialog.getValue(), dialog.isBalanceEditChecked())
+            }
+            dialog.show()
         }
-        dialog.setKbOnTextChangeListener { value ->
-            header?.layoutAmount?.visibility = View.GONE
-            header?.tvAmount?.visibility = View.VISIBLE
-            header?.tvAmount?.text = value
-        }
-        dialog.setKbOnConfirmListener { _, _ ->
-            header?.tvAmount?.visibility = View.GONE
-            saveBalance(dialog.getValue(), dialog.isBalanceEditChecked())
-        }
-        dialog.show()
     }
 
     /**
