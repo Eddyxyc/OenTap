@@ -45,5 +45,8 @@
             <RadioButton android:id="@id/rb_action2" android:layout_width="fill_parent" android:layout_height="wrap_content" android:text="@string/auto_notify_action2" />
             <RadioButton android:id="@id/rb_action3" android:layout_width="fill_parent" android:layout_height="wrap_content" android:text="@string/auto_notify_action3" />
         </RadioGroup>
+        <androidx.compose.ui.platform.ComposeView android:id="@+id/action_options"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginLeft="12dp" android:layout_marginRight="12dp" android:layout_marginBottom="8dp" />
     </LinearLayout>
 </LinearLayout>

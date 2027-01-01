@@ -8,6 +8,7 @@ import com.oentap.ledger.R
 import com.oentap.ledger.core.base.XxSettingActivity
 import com.oentap.ledger.databinding.AutoCustomPkgActivityBinding
 import com.oentap.ledger.extra.HelpActivity
+import com.oentap.ledger.ui.ledgerFormActions
 
 /**
  * 自定义包名（微信分身）（原版 setting/auto/AutoCustomPkgActivity，布局 auto_custom_pkg_activity.xml）。
@@ -26,11 +27,12 @@ class AutoCustomPkgActivity : XxSettingActivity() {
     override fun initView(savedInstanceState: Bundle?) {
         val titleRes = intent.getIntExtra(EXTRA_TITLE, R.string.auto_config_wx_pkg)
         setActionBarTitle(titleRes)
-        topActions = { PageAction(R.drawable.ot_check, getString(R.string.action_save), ::save) }
+        ledgerFormActions(getString(R.string.action_save), save = ::save)
         val exist = intent.getStringArrayListExtra(EXTRA_LIST)
         if (!exist.isNullOrEmpty()) {
             binding.edt.setText(exist.joinToString("\n"))
         }
+        // 旧 XML 按钮保留 ID 兼容 PasswordActivity，实际操作区由统一 Miuix 底栏承载。
         binding.btnSave.setOnClickListener { save() }
         // 原版 f.java case 0：提示行进帮助页 auto/18.html
         binding.tvTip.setOnClickListener {

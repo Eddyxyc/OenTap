@@ -584,28 +584,16 @@ class AccountDetailActivity : GlassViewActivity() {
         val entity = account ?: return
         val credit = AccountTypes.isCredit(entity.type)
         val header = headerBinding
-        val dialog = KeyboardDialog(this)
-        // 原版 account/o.java case3：输入框初始为空，不预填当前余额。
-        dialog.setInitValue("")
-        dialog.setSupportNegative(true)
-        // 原版 account/o.java case3：编辑期间隐藏余额行、显示 tvAmount，取消/确认后恢复。
-        header?.layoutAmount?.visibility = View.GONE
-        header?.tvAmount?.visibility = View.VISIBLE
-        header?.tvAmount?.text = ""
+        val label = if (credit) R.string.account_create_amount_credit else R.string.account_create_amount
+        val initial = if (credit && balance != 0.0) -balance else balance
+        val dialog = KeyboardDialog(this, label, initial, supportNegative = true,
+            showBalanceEdit = entity.type != AccountEntity.TYPE_BORROW)
         dialog.setOnDismissListener {
             header?.layoutAmount?.visibility = View.VISIBLE
             header?.tvAmount?.visibility = View.GONE
         }
-        // 原版：type != 7 时才显示「将差额补记为收支」勾选项。原版默认值读
-        // AccountBalanceEditEntity（默认 false）；本工程无该表，恒传 false。
-        if (entity.type != AccountEntity.TYPE_BORROW) {
-            dialog.setShowBalanceEdit(
-                true,
-                false,
-                if (credit && AccountRepository.round(balance) != 0.0) -balance else balance
-            )
-        }
         dialog.setKbOnTextChangeListener { value ->
+            header?.layoutAmount?.visibility = View.GONE
             header?.tvAmount?.visibility = View.VISIBLE
             header?.tvAmount?.text = value
         }

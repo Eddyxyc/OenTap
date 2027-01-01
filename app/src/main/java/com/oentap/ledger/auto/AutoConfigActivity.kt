@@ -108,7 +108,7 @@ class AutoConfigActivity : GlassPage() {
         SwitchPreference(
             title = AutoSourceMeta.appName(this, pkg),
             checked = checked,
-            summary = if (pkg == AutoSourceConfig.PKG_WX) "支付成功页、账单详情和微信支付通知" else null,
+            summary = if (pkg == AutoSourceConfig.PKG_WX) "支付成功页、红包详情、账单详情和微信支付通知" else null,
             startAction = {
                 Image(painterResource(AutoSourceMeta.appIcon(pkg)), null, Modifier.padding(end = 6.dp).size(28.dp))
             },

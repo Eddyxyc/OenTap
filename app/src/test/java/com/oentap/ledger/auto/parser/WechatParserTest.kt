@@ -102,6 +102,74 @@ class WechatParserTest {
         assertBill(page("微信支付收款到账9.50元"), 9.5, DetailEntity.TYPE_INCOME)
     }
 
+    @Test fun groupRedPacketUsesOwnAmountBeforeOtherMembersAndTotal() {
+        val result = assertBill(page("返回", "小林", "发的红包", "恭喜发财，大吉大利", "¥", "2", ".", "36", "元",
+            "已存入", "微信零钱，可直接消费", "已领取", "2/5", "个，共8.00/20.00元", "小王", "5.64元", "手气最佳"),
+            2.36, DetailEntity.TYPE_INCOME)
+        assertEquals("小林发的红包", result.shop)
+        assertEquals("微信钱包", result.account)
+        assertBill(page("张三的红包", "1.28", "已存入零钱", "10个红包共88.00元", "小李", "16.00元"),
+            1.28, DetailEntity.TYPE_INCOME)
+        assertBill(page("红包详情", "祝你好运", "8.88元已存入零钱，可直接消费"), 8.88, DetailEntity.TYPE_INCOME)
+    }
+
+    @Test fun receiptWithoutCombinedNameOrDepositLabel() {
+        val cls = "com.tencent.mm.plugin.luckymoney.ui.LuckyMoneyDetailUI"
+        assertBill(page("返回", "10", ".08", "元", "已存入零钱", cls = cls), 10.08, DetailEntity.TYPE_INCOME)
+        assertBill(page("返回", "小赵的红包", "0.56元", "回复表情到聊天", "5个红包共30元", "小唐", "10元"),
+            0.56, DetailEntity.TYPE_INCOME)
+        assertBill(page("小赵的红包", "1.88元", "用此表情回复"), 1.88, DetailEntity.TYPE_INCOME)
+    }
+
+    @Test fun redPacketSenderUsesConfirmedTotalAndPaymentMethod() {
+        val sent = assertBill(page("红包已发出", "红包金额18.88元", "付款方式", "招商银行(5612)", "完成"),
+            18.88, DetailEntity.TYPE_SPEEDING)
+        assertEquals("招商银行(5612)", sent.account)
+        assertBill(page("我发出的红包", "恭喜发财", "3个红包共18.88元", "小张", "7.60元"),
+            18.88, DetailEntity.TYPE_SPEEDING)
+        assertBill(page("你发的红包", "已领取1/5个，共8.88/50.00元", "小赵", "8.88元"),
+            50.00, DetailEntity.TYPE_SPEEDING)
+        assertBill(page("返回", "我发的红包", "5个红包共50元，已被抢光", "小王", "20.00元"),
+            50.00, DetailEntity.TYPE_SPEEDING)
+        assertBill(page("我发的红包", "红包金额10.00元", "未领取的红包，将于24小时后发起退款"),
+            10.00, DetailEntity.TYPE_SPEEDING)
+        val bill = assertBill(page("账单详情", "微信红包-来自小周", "+6.30", "当前状态", "已领取", "交易时间", "2026-02-03 12:34:56"),
+            6.30, DetailEntity.TYPE_INCOME)
+        assertEquals(PageKind.WX_NEW_BILL, bill.pageKind)
+        assertEquals(AutoDateParser.parse("2026-02-03 12:34:56"), bill.entity.time)
+        assertBill(page("账单详情", "微信红包-来自小周", "+6.30", "交易成功"), 6.30, DetailEntity.TYPE_INCOME)
+    }
+
+    @Test fun redPacketNeedsOwnSuccessfulTransaction() {
+        assertNull(page("小李的红包", "手慢了，红包派完了", "5个红包共20元", "小钱", "5.30元"))
+        assertNull(page("小李的红包", "未领取的红包，将于24小时后发起退款", "10.00元"))
+        assertNull(page("小李的红包", "3个红包共100元", "小董", "20.00元"))
+        assertNull(page("小李的红包", "5个红包共50元，已被抢光", "小王", "20.00元"))
+        assertNull(page("我发的红包", "红包金额18.88元", "红包已过期"))
+        assertNull(page("小李的红包", "已存入零钱", "已领取1/5个，共8.88/50.00元", "小王", "8.88元"))
+        assertNull(page("发红包", "总金额", "¥88.00", "塞钱进红包"))
+        assertNull(page("小李的红包", "88.00元", "已存入零钱", "按住说话"))
+        assertNull(page("聊天", "小李的红包", "88.00元", "已存入零钱"))
+        assertNull(page("小李的红包", "88.00元", "已存入零钱", cls = "com.tencent.mm.ui.chatting.ChattingUI"))
+        assertNull(page("小李的红包", "0.00元", "已存入零钱"))
+    }
+
+    @Test fun redPacketServiceNotificationsRequireCompletedPayment() {
+        val notify = WechatNotificationParser
+        assertBill(notify.parse("微信支付", "小周的红包8.88元已存入零钱"), 8.88, DetailEntity.TYPE_INCOME)
+        assertBill(notify.parse("微信支付", "微信红包已到账8.88元"), 8.88, DetailEntity.TYPE_INCOME)
+        assertBill(notify.parse("微信支付", "红包发送成功，红包金额：20.00元"), 20.00, DetailEntity.TYPE_SPEEDING)
+        assertNull(notify.parse("小王", "小王的红包8.88元已存入零钱"))
+        assertNull(notify.parse("微信支付", "收到一个微信红包，点击领取 8.88元"))
+        assertNull(notify.parse("微信支付", "微信红包，红包已到账，2.00元，红包已到账，8.88元"))
+    }
+
+    @Test fun paymentWithRedPacketDiscountKeepsMerchant() {
+        val result = assertBill(page("支付成功", "花店", "实付金额", "¥18.00", "红包抵扣", "¥2.00", "完成"),
+            18.00, DetailEntity.TYPE_SPEEDING)
+        assertEquals("花店", result.shop)
+    }
+
     @Test fun ignoresIncompletePaymentsChatAndLists() {
         val cls = "com.tencent.mm.plugin.remittance.ui.RemittanceUI"
         assertNull(page("付款方式", "零钱", "￥18.00", "请输入支付密码", cls = cls))

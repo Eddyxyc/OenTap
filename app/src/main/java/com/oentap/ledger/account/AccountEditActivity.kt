@@ -18,6 +18,7 @@ import com.oentap.ledger.core.util.AmountUtils
 import com.oentap.ledger.data.AppDatabase
 import com.oentap.ledger.data.entity.AccountEntity
 import com.oentap.ledger.databinding.AccountCreateActivityBinding
+import com.oentap.ledger.widget.keyboard.KeyboardDialog
 import kotlinx.coroutines.launch
 
 /**
@@ -147,10 +148,20 @@ class AccountEditActivity : XxSettingActivity() {
 
         binding.layoutIcon.setOnClickListener { showIconPicker() }
         binding.tvAmount.setOnClickListener {
-            inputAmount(R.string.account_create_amount, amountValue) { amountValue = it; refreshAmountText() }
+            val label = if (AccountTypes.isCredit(account.type)) R.string.account_create_amount_credit
+                else R.string.account_create_amount
+            val dialog = KeyboardDialog(this, label, amountValue, supportNegative = true)
+            dialog.setKbOnTextChangeListener { binding.tvAmount.setText(it) }
+            dialog.setKbOnConfirmListener { _, _ -> amountValue = dialog.getValue().toDouble() }
+            dialog.setOnDismissListener { refreshAmountText() }
+            dialog.show()
         }
         binding.tvLimit.setOnClickListener {
-            inputAmount(R.string.account_create_credit_limit, limitValue) { limitValue = it; refreshLimitText() }
+            val dialog = KeyboardDialog(this, R.string.account_create_credit_limit, limitValue, supportNegative = false)
+            dialog.setKbOnTextChangeListener { binding.tvLimit.setText(it) }
+            dialog.setKbOnConfirmListener { _, _ -> limitValue = dialog.getValue().toDouble() }
+            dialog.setOnDismissListener { refreshLimitText() }
+            dialog.show()
         }
         binding.tvBilling.setOnClickListener { chooseDay(R.string.account_create_credit_billing, account.billingDate) { account.billingDate = it; refreshBillingText() } }
         binding.tvRepay.setOnClickListener { chooseDay(R.string.account_create_credit_repay, account.repayDate) { account.repayDate = it; refreshRepayText() } }
@@ -422,18 +433,6 @@ class AccountEditActivity : XxSettingActivity() {
 
     // ---------------- 弹窗 ----------------
 
-    /** 原版：金额类输入用底部数字键盘（widget/keyboard/KeyboardDialog）。 */
-    private fun inputAmount(titleRes: Int, initial: Double, onConfirm: (Double) -> Unit) {
-        val dialog = com.oentap.ledger.widget.keyboard.KeyboardDialog(this)
-        dialog.setSupportNegative(false)
-        dialog.setInitValue(initial)
-        dialog.setKbOnConfirmListener { _, _ ->
-            val value = dialog.getValue()
-            onConfirm(AccountRepository.round(parseAmount(value)))
-        }
-        dialog.show()
-    }
-
     private fun chooseDay(titleRes: Int, current: Int, onSelect: (Int) -> Unit) {
         val dayList = ArrayList<CharSequence>()
         (1..28).forEach { dayList.add(getString(R.string.account_create_credit_date, it)) }
@@ -571,9 +570,6 @@ class AccountEditActivity : XxSettingActivity() {
         }
         return bookId
     }
-
-    private fun parseAmount(text: String?): Double =
-        text?.trim()?.toDoubleOrNull() ?: 0.0
 
     private fun toast(message: String) {
         android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show()

@@ -101,7 +101,7 @@ internal class AutoAccountMatcher(text: String) {
     private fun normalize(value: String): String {
         val compact = value.filterNot(Char::isWhitespace).replace('（', '(').replace('）', ')').removeSuffix("的")
         return when (compact) {
-            "微信", "零钱", "微信零钱" -> "微信钱包"
+            "微信", "微信支付", "零钱", "微信零钱" -> "微信钱包"
             "支付宝余额", "支付宝账户余额" -> "支付宝"
             else -> compact
         }

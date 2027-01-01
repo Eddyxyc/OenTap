@@ -240,7 +240,6 @@ class KeyboardWidget @JvmOverloads constructor(
 
     /** 按键输入（原版 f(char)）。 */
     private fun input(c: Char) {
-        android.util.Log.d("KB", "input char=" + c + " calculating=" + calculating + " value=" + value)
         if (calculating) {
             var current = binding.keyboardTvDisplay.text?.toString() ?: ""
             if (c == '.') {
@@ -403,7 +402,6 @@ class KeyboardWidget @JvmOverloads constructor(
     }
 
     override fun onClick(view: View) {
-        android.util.Log.d("KB", "click id=" + view.id + " tag=" + view.tag + " text=" + (view as? android.widget.TextView)?.text)
         if (Settings.get(context).flag("keyboard_haptic")) UiUtils.haptic(view)
 
         when (view.id) {

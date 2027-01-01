@@ -3,8 +3,9 @@
   xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
     <TextView android:id="@id/tv_info" android:layout_width="fill_parent" android:layout_height="wrap_content" android:text="@string/auto_config_pkg_info" style="@style/Text.Normal" />
     <com.oentap.ledger.widget.CommonTextTipView android:textColor="?colorPrimary" android:id="@id/tv_tip" android:background="?selectableItemBackground" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginTop="16.0dip" android:layout_marginBottom="16.0dip" app:help_enter="true" app:text_tip_text="@string/auto_custom_pkg_tip" />
-    <com.google.android.material.textfield.TextInputLayout android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginBottom="16.0dip" android:hint="@string/auto_config_pkg_hint">
+    <com.google.android.material.textfield.TextInputLayout android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginBottom="16.0dip" android:hint="@string/auto_config_pkg_hint" style="@style/OenTapInput">
         <com.google.android.material.textfield.TextInputEditText android:id="@id/edt" android:layout_width="fill_parent" android:layout_height="wrap_content" />
     </com.google.android.material.textfield.TextInputLayout>
-    <com.google.android.material.button.MaterialButton android:id="@id/btn_save" android:layout_width="fill_parent" android:layout_height="wrap_content" android:text="@string/action_save" />
+    <!-- 保存按钮由 XxSettingActivity 的统一 Miuix 底栏提供，保留 ID 供旧调用点兼容。 -->
+    <com.google.android.material.button.MaterialButton android:id="@id/btn_save" android:visibility="gone" android:layout_width="fill_parent" android:layout_height="wrap_content" android:text="@string/action_save" />
 </LinearLayout>

@@ -4,10 +4,12 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.view.View
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import com.oentap.ledger.R
 import com.oentap.ledger.core.base.XxSettingActivity
+import com.oentap.ledger.ui.ledgerFormActions
 import com.oentap.ledger.data.AppDatabase
 import com.oentap.ledger.data.entity.LocationEntity
 import com.oentap.ledger.databinding.LocationEditActivityBinding
@@ -35,6 +37,8 @@ class LocationEditActivity : XxSettingActivity() {
         locationId = intent.getLongExtra(EXTRA_LOCATION_ID, -1L)
 
         binding.btnSave.setOnClickListener { save() }
+        binding.btnSave.visibility = View.GONE
+        ledgerFormActions(getString(R.string.action_save), save = ::save)
         load()
     }
 

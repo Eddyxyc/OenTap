@@ -1,81 +1,85 @@
 package com.oentap.ledger.widget.keyboard
 
 import android.content.Context
-import android.content.res.ColorStateList
+import android.view.View
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.oentap.ledger.R
-import com.oentap.ledger.databinding.WidgetKeyboardDialogBinding
+import com.oentap.ledger.core.util.AmountUtils
+import com.oentap.ledger.ui.AmountLabel
+import com.oentap.ledger.ui.PickerPanel
+import com.oentap.ledger.ui.ledgerContent
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/**
- * 金额键盘弹窗（原版 widget/keyboard/KeyboardDialog + widget_keyboard_dialog.xml）。
- *
- * 原版是 BaseBottomSheetDialog，这里用 BottomSheetDialog 等价实现：
- * - supportNegative = true 时左下功能键是「+/-」（type=1），false 时是「清空」（type=2）
- * - showBalanceEdit 打开顶部「同时修改账户余额」勾选行，并显示原金额
- */
-class KeyboardDialog(context: Context) : BottomSheetDialog(context) {
-
-    private val binding: WidgetKeyboardDialogBinding =
-        WidgetKeyboardDialogBinding.inflate(layoutInflater)
-
-    private var supportNegative = true
-    private var showBalanceEdit = false
-    private var balanceEditCheck = false
-    private var oldAmount = 0.0
-    private var initValue: String? = null
+/** 输入时在键盘上方显示原始数字，保留刚输入的负号、小数点和末尾的零。 */
+class KeyboardDialog(
+    context: Context,
+    @StringRes titleRes: Int,
+    initial: Double,
+    supportNegative: Boolean,
+    showBalanceEdit: Boolean = false
+) : BottomSheetDialog(context) {
+    private val keyboard = KeyboardWidget(this.context)
+    private var preview by mutableStateOf(AmountUtils.plain(initial))
+    private var balanceEdit by mutableStateOf(false)
     private var onConfirm: ((Boolean, Boolean) -> Unit)? = null
     private var onTextChange: ((String) -> Unit)? = null
 
     init {
-        setContentView(binding.root)
-        binding.keyboard.setBtnSaveText(R.string.action_confirm)
-        binding.keyboard.setKbOnConfirmListener(object : OnKbConfirmListener {
+        keyboard.setType(if (supportNegative) 1 else 2)
+        keyboard.setInitValue(preview)
+        keyboard.setBtnSaveText(R.string.action_confirm)
+        keyboard.setKbOnTextChangeListener(object : OnKbTextChangeListener {
+            override fun onTextChange(value: String) {
+                preview = keyboard.getValue()
+                onTextChange?.invoke(value)
+            }
+        })
+        keyboard.setKbOnConfirmListener(object : OnKbConfirmListener {
             override fun onConfirm(recreate: Boolean, fromCalculator: Boolean) {
+                if (keyboard.getValue().toDoubleOrNull() == null) return
                 onConfirm?.invoke(recreate, fromCalculator)
                 dismiss()
             }
         })
-    }
-
-    override fun show() {
-        applyConfig()
-        super.show()
-    }
-
-    private fun applyConfig() {
-        binding.keyboard.setType(if (supportNegative) 1 else 2)
-        binding.keyboard.setInitValue(initValue)
-        binding.keyboard.setKbOnTextChangeListener(object : OnKbTextChangeListener {
-            override fun onTextChange(value: String) {
-                onTextChange?.invoke(value)
+        setContentView(ComposeView(this.context).apply {
+            ledgerContent {
+                PickerPanel(context.getString(titleRes), { cancel() }) {
+                    Card(Modifier.fillMaxWidth()) {
+                        AmountLabel(preview, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                            34.sp, MiuixTheme.colorScheme.primary, TextAlign.End)
+                        if (showBalanceEdit) {
+                            SwitchPreference(title = context.getString(R.string.account_edit_amount),
+                                summary = "原金额 " + AmountUtils.grouped(initial), checked = balanceEdit,
+                                onCheckedChange = { balanceEdit = it })
+                        }
+                    }
+                    AndroidView(factory = { keyboard }, modifier = Modifier.fillMaxWidth())
+                }
             }
         })
-        if (showBalanceEdit) {
-            binding.ckbLayout.visibility = android.view.View.VISIBLE
-            binding.ckb.isChecked = balanceEditCheck
-            binding.tvOldAmount.text = "(原金额 " + com.oentap.ledger.core.util.AmountUtils.display(oldAmount, false) + ")"
-        } else {
-            binding.ckbLayout.visibility = android.view.View.GONE
-        }
+        findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.background = null
+        behavior.state = BottomSheetBehavior.STATE_EXPANDED
+        behavior.skipCollapsed = true
     }
 
-    /** 键盘当前金额（两位小数）。 */
-    fun getValue(): String = binding.keyboard.getValue()
+    fun getValue(): String = keyboard.getValue()
 
-    /** 是否勾选「同时修改账户余额」。 */
-    fun isBalanceEditChecked(): Boolean = showBalanceEdit && binding.ckb.isChecked
-
-    fun setSupportNegative(enable: Boolean) {
-        supportNegative = enable
-    }
-
-    fun setInitValue(value: String?) {
-        initValue = value
-    }
-
-    fun setInitValue(value: Double) {
-        initValue = com.oentap.ledger.core.util.AmountUtils.plain(value)
-    }
+    fun isBalanceEditChecked(): Boolean = balanceEdit
 
     fun setKbOnConfirmListener(listener: ((Boolean, Boolean) -> Unit)?) {
         onConfirm = listener
@@ -83,11 +87,5 @@ class KeyboardDialog(context: Context) : BottomSheetDialog(context) {
 
     fun setKbOnTextChangeListener(listener: ((String) -> Unit)?) {
         onTextChange = listener
-    }
-
-    fun setShowBalanceEdit(show: Boolean, checked: Boolean, old: Double) {
-        showBalanceEdit = show
-        balanceEditCheck = checked
-        oldAmount = old
     }
 }

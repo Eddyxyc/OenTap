@@ -10,6 +10,7 @@ import android.view.View
 import com.oentap.ledger.R
 import com.oentap.ledger.core.base.XxSettingActivity
 import com.oentap.ledger.databinding.AutoCustomPkgActivityBinding
+import com.oentap.ledger.ui.ledgerFormActions
 
 /**
  * 数字密码设置 / 校验。
@@ -41,6 +42,7 @@ class PasswordActivity : XxSettingActivity() {
         binding.edt.hint = "请输入 6 位数字密码"
         binding.edt.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
         binding.edt.filters = arrayOf<InputFilter>(InputFilter.LengthFilter(6))
+        ledgerFormActions(getString(R.string.action_confirm), save = ::onConfirm)
         binding.btnSave.setOnClickListener { onConfirm() }
         binding.btnSave.setText(R.string.action_confirm)
     }

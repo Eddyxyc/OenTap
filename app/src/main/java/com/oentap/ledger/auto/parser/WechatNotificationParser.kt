@@ -21,6 +21,12 @@ internal object WechatNotificationParser {
             sender = prefix
         }
         if (body.length > 2048 || rejected.containsMatchIn(body)) return null
+        if (body.contains("红包") && !body.contains("退款") && !body.contains("红包抵扣")) {
+            val fields = WechatFields.normalize(listOf(body))
+            if (WechatRedPacket.matches(fields, null)) {
+                return WechatParser.parsePage(fields, PageKind.WX_PAY)?.apply { pageKind = PageKind.WX_PAY }
+            }
+        }
         val matches = listOf(receipt to "收款金额", payment to "支付金额", refund to "退款金额")
             .flatMap { (regex, label) -> regex.findAll(body).map { label to it.groupValues[1].trim() } }
         val (label, money) = matches.singleOrNull() ?: return null

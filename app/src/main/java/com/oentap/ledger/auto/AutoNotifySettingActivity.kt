@@ -4,6 +4,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.unit.dp
 import com.oentap.ledger.ui.LedgerSegments
 import com.oentap.ledger.ui.ledgerContent
 import com.oentap.ledger.ui.chooseOne
@@ -20,6 +36,9 @@ import com.oentap.ledger.data.AppDatabase
 import com.oentap.ledger.databinding.SettingAutoNotifyActivityBinding
 import com.oentap.ledger.extra.HelpActivity
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 常驻通知设置（原版 com.cxincx.xxjz.setting.AutoNotifySettingActivity，
@@ -120,18 +139,15 @@ class AutoNotifySettingActivity : XxSettingActivity() {
     }
 
     private fun setupActions() {
-        when (settings.notifyAction) {
-            1 -> binding.rbAction2.setChecked(true)
-            2 -> binding.rbAction3.setChecked(true)
-            else -> binding.rbAction1.setChecked(true)
-        }
-        binding.rgAction.setOnCheckedChangeListener { _, checkedId ->
-            settings.notifyAction = when (checkedId) {
-                R.id.rb_action2 -> 1
-                R.id.rb_action3 -> 2
-                else -> 0
+        // 保留旧 RadioGroup 和 ID 供布局兼容，显示统一的 Miuix 圆角选项。
+        binding.rgAction.visibility = View.GONE
+        binding.actionOptions.ledgerContent {
+            var selected by remember { mutableIntStateOf(settings.notifyAction.coerceIn(0, 2)) }
+            NotifyActionChoices(selected) { value ->
+                selected = value
+                settings.notifyAction = value
+                refreshNotification()
             }
-            refreshNotification()
         }
     }
 
@@ -221,6 +237,40 @@ class AutoNotifySettingActivity : XxSettingActivity() {
             val intent = Intent(context, AutoNotifySettingActivity::class.java)
             if (context !is android.app.Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
+        }
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun NotifyActionChoices(selected: Int, onSelect: (Int) -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    val labels = listOf(
+        stringResource(R.string.auto_notify_action1),
+        stringResource(R.string.auto_notify_action2),
+        stringResource(R.string.auto_notify_action3)
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        labels.forEachIndexed { index, label ->
+            val checked = index == selected
+            val shape = RoundedCornerShape(15.dp)
+            Row(
+                Modifier.fillMaxWidth().clip(shape)
+                    .background(if (checked) colors.primary.copy(alpha = .14f) else colors.surfaceContainer)
+                    .selectable(checked, role = Role.RadioButton, onClick = { onSelect(index) })
+                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(label, Modifier.weight(1f), color = colors.onSurface)
+                if (checked) {
+                    Icon(
+                        painterResource(R.drawable.ot_check),
+                        "已选择",
+                        Modifier.clip(CircleShape).background(colors.primary).padding(4.dp),
+                        tint = colors.onPrimary
+                    )
+                }
+            }
         }
     }
 }

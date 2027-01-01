@@ -19,7 +19,7 @@ object AutoPageParser {
 
         val model = when (kind) {
             PageKind.WX_PAY, PageKind.WX_BILL, PageKind.WX_NEW_BILL, PageKind.WX_RECEIVE ->
-                WechatParser.parsePage(fields, kind)
+                WechatParser.parsePage(fields, kind, cls)
             PageKind.ALI_PAY, PageKind.ALI_BILL -> AlipayParser.parse(
                 fields, bill = kind == PageKind.ALI_BILL, bank = pkg == AutoSourceConfig.PKG_WSBANK
             )

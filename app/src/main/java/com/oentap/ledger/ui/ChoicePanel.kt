@@ -147,8 +147,9 @@ internal fun ChoicePanel(
                         }
                     }
                     if (checked || multiple) {
+                        // 所有选择入口使用同一套圆角勾选态，避免单选圆形、多选方形在相邻页面跳变。
                         Box(Modifier.size(22.dp).background(if (checked) highlight else colors.onSurface.copy(.08f),
-                            if (multiple) RoundedCornerShape(7.dp) else CircleShape), contentAlignment = Alignment.Center) {
+                            RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
                             if (checked) Icon(painterResource(R.drawable.ot_check), null, Modifier.size(16.dp), tint = colorResource(R.color.md_theme_onPrimary))
                         }
                     }

@@ -6,6 +6,7 @@ import androidx.lifecycle.lifecycleScope
 import com.oentap.ledger.R
 import com.oentap.ledger.core.base.XxSettingActivity
 import com.oentap.ledger.databinding.SmsFilterActivityBinding
+import com.oentap.ledger.ui.ledgerFormActions
 import kotlinx.coroutines.launch
 
 /**
@@ -28,7 +29,7 @@ class SmsFilterActivity : XxSettingActivity() {
 
     override fun initView(savedInstanceState: Bundle?) {
         pageTitle = getString(R.string.sms_filter)
-        topActions = { PageAction(R.drawable.ot_check, getString(R.string.action_save), ::save) }
+        ledgerFormActions(getString(R.string.action_save), save = ::save)
         // 原版只有关键字过滤，这里补一句号码规则说明（界面其余保持原样）
         binding.tvInfo.append("\n号码（5 位以上纯数字）将按发送方号码过滤。")
         lifecycleScope.launch {

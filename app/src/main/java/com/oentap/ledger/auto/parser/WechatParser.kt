@@ -14,11 +14,22 @@ object WechatParser {
         "返回", "完成", "返回商家", "查看账单详情", "查看账单", "账单服务", "支付场景", "零钱", "零钱通", "按钮", "浮窗"
     )
 
-    internal fun parsePage(texts: List<String>, kind: Int): ParserModel? {
+    internal fun parsePage(texts: List<String>, kind: Int, cls: String? = null): ParserModel? {
+        if (WechatRedPacket.matches(texts, cls)) {
+            val packet = WechatRedPacket.parse(texts, kind == PageKind.WX_NEW_BILL) ?: return null
+            return ParserModel(CHANNEL).apply {
+                shop = packet.title
+                entity.remark = packet.title
+                entity.amount = packet.amount
+                entity.detailType = if (packet.received) DetailEntity.TYPE_INCOME else DetailEntity.TYPE_SPEEDING
+                val timestamp = WechatFields.value(texts, WechatFields.timestamps)
+                entity.time = AutoDateParser.parse(timestamp).takeIf { it > 0 } ?: System.currentTimeMillis()
+                account = if (packet.received) WX_WALLET else findPayAccount(texts)?.takeUnless { it == "零钱" } ?: WX_WALLET
+            }
+        }
         val amount = WechatFields.mainAmount(texts) ?: return null
         val merchantReceipt = kind == PageKind.WX_RECEIVE
         val refund = amount.label == "退款金额" || texts.any { it in WechatFields.refunds || it.startsWith("已退款到") }
-        val gift = texts.firstOrNull { it.endsWith("的红包") }
         val group = texts.firstOrNull { it.endsWith("发起的群收款") }
         if (refund && amount.sign == '-' && amount.label != "退款金额") return null
         val received = when {
@@ -45,7 +56,6 @@ object WechatParser {
         val transfer = PageText.hasAny(texts, "转账时间", "转账说明", "转账成功", "已转账")
         model.shop = when {
             group != null -> if (received) "微信群收款" else group
-            gift != null -> gift
             merchantReceipt -> product?.let { "微信收款-" + it } ?: "微信收款"
             merchant?.startsWith("二维码收款-来自") == true || PageText.has(texts, "已收钱") -> "二维码收款"
             merchant?.startsWith("经营收款-来自") == true -> "经营收款"

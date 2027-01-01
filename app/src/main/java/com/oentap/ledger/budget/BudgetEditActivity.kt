@@ -221,9 +221,14 @@ class BudgetEditActivity : XxSettingActivity() {
 
         binding.tvAmount.setOnClickListener {
             if (!loaded) return@setOnClickListener
-            val dialog = KeyboardDialog(this)
-            dialog.setInitValue(AmountUtils.plain(item.amount))
-            dialog.setSupportNegative(editMode || item.detailType == 2)
+            val title = if (item.detailType == 0) R.string.budget_create_amount else R.string.budget_create_amount_income
+            val initial = item.amount
+            val dialog = KeyboardDialog(this, title, initial, supportNegative = editMode || item.detailType == 2)
+            dialog.setOnCancelListener {
+                item.amount = initial
+                binding.tvAmount.setText(AmountUtils.plain(initial))
+                updateAmountInfo()
+            }
             dialog.setKbOnTextChangeListener { value ->
                 binding.tvAmount.setText(value)
                 item.amount = parseAmount(value)
@@ -239,9 +244,13 @@ class BudgetEditActivity : XxSettingActivity() {
 
         binding.tvAmountOver.setOnClickListener {
             if (!loaded) return@setOnClickListener
-            val dialog = KeyboardDialog(this)
-            dialog.setInitValue(AmountUtils.plain(item.carryOverAmount))
-            dialog.setSupportNegative(true)
+            val initial = item.carryOverAmount
+            val dialog = KeyboardDialog(this, R.string.budget_create_amount_over, initial, supportNegative = true)
+            dialog.setOnCancelListener {
+                item.carryOverAmount = initial
+                binding.tvAmountOver.setText(AmountUtils.plain(initial))
+                updateAmountInfo()
+            }
             dialog.setKbOnTextChangeListener { value ->
                 binding.tvAmountOver.setText(value)
                 item.carryOverAmount = parseAmount(value)

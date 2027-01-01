@@ -36,7 +36,7 @@ internal object AutoDuplicates {
     private fun accountKey(text: String?): String {
         val name = text.normalized()
         return when (name) {
-            "微信", "零钱", "微信零钱" -> "微信钱包"
+            "微信", "微信支付", "零钱", "微信零钱" -> "微信钱包"
             "支付宝余额", "支付宝账户余额" -> "支付宝"
             else -> {
                 val card = tail.find(name)?.value ?: return name

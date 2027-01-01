@@ -78,6 +78,9 @@ object PageDetector {
         val hasDetails = texts.any { it in WechatFields.timestamps || it in WechatFields.payMethods || it.endsWith("单号") }
         val bill = PageText.hasAny(texts, "账单详情", "交易详情", "支付详情", "退款详情", "微信支付凭证", "订单支付成功通知")
         if (texts.count { it == "交易单号" } > 1 || texts.count { it == "订单支付成功通知" } > 1) return PageKind.NONE
+        if (WechatRedPacket.matches(texts, cls)) {
+            return if (bill) PageKind.WX_NEW_BILL else PageKind.WX_PAY
+        }
         if (PageText.has(texts, "收款详情") && !PageText.contains(texts, "群收款") &&
             (complete || hasDetails || PageText.hasAny(texts, "支付金额", "收款金额"))
         ) return PageKind.WX_RECEIVE
@@ -92,9 +95,6 @@ object PageDetector {
         if (cls == WX_LQT_FINISH_UI || cls == WX_LQT_PROGRESS_UI || cls == WX_LQT_TRANSFER_UI && complete) {
             return if (cls == WX_LQT_PROGRESS_UI) PageKind.WX_NEW_BILL else PageKind.WX_PAY
         }
-        if (PageText.endsWith(texts, "的红包") && (PageText.startsWith(texts, "已存入零钱") ||
-                PageText.containsAny(texts, "未领取的红包", "个红包共"))
-        ) return PageKind.WX_PAY
         if (PageText.endsWith(texts, "发起的群收款") && (paid || PageText.contains(texts, "已收齐"))) return PageKind.WX_PAY
 
         // 类名也会出现在付款码和收银台上，只把它用作已完成交易的辅助信号。

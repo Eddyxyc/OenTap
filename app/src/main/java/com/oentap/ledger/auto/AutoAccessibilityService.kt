@@ -19,6 +19,7 @@ import com.oentap.ledger.auto.data.AutoSourceMeta
 import com.oentap.ledger.auto.parser.AutoPageParser
 import com.oentap.ledger.auto.parser.PageDetector
 import com.oentap.ledger.auto.parser.PageText
+import com.oentap.ledger.auto.parser.WechatRedPacket
 
 /**
  * 一点记自动记账无障碍服务。
@@ -38,6 +39,7 @@ open class AutoAccessibilityService : AccessibilityService() {
     private val pending = mutableMapOf<Int, PendingCapture>()
     private var windowId = -1
     private var windowClass: String? = null
+    private var redPacketWindow = false
     private lateinit var config: AutoSourceConfig
     private val receiver = AutoServiceReceiver(::refreshSources)
     private var receiverRegistered = false
@@ -97,15 +99,19 @@ open class AutoAccessibilityService : AccessibilityService() {
         val cls = event.className?.toString()
         if (pkg in DOUYIN_PACKAGES && cls in IGNORED_CLASSES) return
         val wechat = config.isWechat(pkg)
-        if (event.windowId != windowId || eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+        val stateChanged = eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        if (event.windowId != windowId || (stateChanged && cls != null && !cls.startsWith("android."))) {
             windowId = event.windowId
-            windowClass = cls.takeIf { eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED }
+            windowClass = cls.takeIf { stateChanged }
+            redPacketWindow = wechat && WechatRedPacket.matches(emptyList(), cls)
         }
+        if (wechat && stateChanged && (cls?.endsWith("ChattingUI") == true || cls == "com.tencent.mm.ui.LauncherUI")) {
+            if (processedPage?.startsWith("$pkg|") == true) processedPage = null
+            cancelCapture(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
+        }
+        cancelCapture(eventType)
+        if (wechat && windowClass?.endsWith("ChattingUI") == true) return
         val snapshot = AccessibilityEvent.obtain(event)
-        pending.remove(eventType)?.let { previous ->
-            handler.removeCallbacks(previous.task)
-            recycleEvent(previous.event)
-        }
         val delay = when {
             wechat -> 120L
             pkg == AutoSourceConfig.PKG_ALI -> 300L
@@ -121,12 +127,19 @@ open class AutoAccessibilityService : AccessibilityService() {
                 return@Runnable
             }
             pending.remove(eventType)
+            val sourceWindow = snapshot.windowId
             val source = if (wechat) captureSource(snapshot) else null
             recycleEvent(snapshot)
-            collectAndParse(pkg, effectiveClass, source, wechat)
+            collectAndParse(pkg, effectiveClass, source, sourceWindow)
         }
         pending[eventType] = PendingCapture(task, snapshot)
         handler.postDelayed(task, delay)
+    }
+
+    private fun cancelCapture(eventType: Int) {
+        val previous = pending.remove(eventType) ?: return
+        handler.removeCallbacks(previous.task)
+        recycleEvent(previous.event)
     }
 
     private fun captureSource(event: AccessibilityEvent): AccessibilityNodeInfo? {
@@ -184,7 +197,7 @@ open class AutoAccessibilityService : AccessibilityService() {
         pkg: String,
         cls: String?,
         eventSource: AccessibilityNodeInfo?,
-        requireEventSource: Boolean
+        sourceWindow: Int
     ) {
         var root = eventSource
         try {
@@ -193,20 +206,27 @@ open class AutoAccessibilityService : AccessibilityService() {
             if (!settings.enabled) return
             if (!config.isEnabled(pkg)) return
 
-            if (root == null) {
-                if (requireEventSource) return
-                root = try {
-                    rootInActiveWindow
-                } catch (e: Exception) {
-                    Log.w(TAG, "获取窗口根节点失败", e)
-                    null
-                } ?: return
-            }
-
+            val wechat = config.isWechat(pkg)
+            if (wechat && sourceWindow != windowId) return
+            if (!wechat) root = rootInActiveWindow
+            if (root != null && root.packageName?.toString() != pkg) return
             val texts = ArrayList<String>()
             val limit = if (pkg == AutoSourceConfig.PKG_YSF) 2000 else 200
-            if (root.packageName?.toString() != pkg) return
-            collectTexts(root, texts, limit, intArrayOf(0))
+            if (wechat && !redPacketWindow) {
+                collectTexts(root, texts, limit, intArrayOf(0), wechat = true)
+                redPacketWindow = WechatRedPacket.matches(texts, cls) && cls != "com.tencent.mm.ui.LauncherUI"
+                if (texts.isEmpty()) return
+            }
+            if (wechat && redPacketWindow) {
+                // 红包页的内容变化事件可能只带一个金额节点。仅在同包、同窗口中补齐标题和到账状态。
+                val active = rootInActiveWindow
+                if (active != null && active.windowId == sourceWindow && active.packageName?.toString() == pkg) {
+                    if (active !== root) recycleNode(root)
+                    root = active
+                    texts.clear()
+                } else if (active !== root) recycleNode(active)
+            }
+            if (texts.isEmpty()) collectTexts(root, texts, limit, intArrayOf(0), wechat)
 
             if (texts.isEmpty()) return
             val channel = AutoSourceMeta.appName(this, pkg)
@@ -238,13 +258,15 @@ open class AutoAccessibilityService : AccessibilityService() {
         node: AccessibilityNodeInfo?,
         out: MutableList<String>,
         limit: Int,
-        counter: IntArray
+        counter: IntArray,
+        wechat: Boolean
     ) {
         if (node == null || node.isPassword) return
         if (out.size >= limit || counter[0] >= MAX_NODES) return
         counter[0]++
         val childCount = node.childCount
         if (childCount > 0) {
+            val start = out.size
             for (index in 0 until childCount) {
                 val child = try {
                     node.getChild(index)
@@ -253,12 +275,21 @@ open class AutoAccessibilityService : AccessibilityService() {
                 }
                 if (child != null) {
                     try {
-                        collectTexts(child, out, limit, counter)
+                        collectTexts(child, out, limit, counter, wechat)
                     } finally {
                         child.recycle()
                     }
                 }
-                if (out.size >= limit || counter[0] >= MAX_NODES) return
+                if (out.size >= limit || counter[0] >= MAX_NODES) break
+            }
+            if (wechat) {
+                // 有的微信版本把本人金额或入账状态只放在容器的无障碍描述中。
+                val label = node.contentDescription?.toString()?.let(PageText::clean).orEmpty()
+                if (label.isNotEmpty() && label.length <= 1024 && out.size < limit &&
+                    (redPacketWindow || label.contains("红包") || label.contains("已存入")) &&
+                    label !in out.subList(start, out.size)) {
+                    out.add(start, label)
+                }
             }
             return
         }
