@@ -402,7 +402,8 @@ internal class LchImporter(
     private suspend fun importChartSummaries() {
         for (row in source.rows["ChartSummaryEntity"].orEmpty()) {
             val key = row.text("key") ?: continue
-            val targetBook = books[row.long("bookId")] ?: continue
+            val targetBook = books[row.long("bookId")] ?: activeTargetBookId(row.long("bookId"))
+            if (targetBook <= 0L) continue
             val existing = db.chartSummaryDao().findByKey(key, targetBook)
             db.chartSummaryDao().put(
                 ChartSummaryEntity(
