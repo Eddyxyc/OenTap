@@ -36,14 +36,14 @@ internal object LchCycleDataConverter {
 
     fun accountIds(source: String?): List<Long> {
         val root = parseObject(source) ?: return emptyList()
-        return (root.firstIds("f1698e", "f2501e") + root.firstIds("f1699f", "f2502f"))
+        return (root.firstIds("f1698e", "f2501e", "e") + root.firstIds("f1699f", "f2502f", "f"))
             .distinct()
     }
 
     /** 模板里的账本 id（旧版 f1705m / 4.0.x f2508m）；老数据 CycleEntity.bookId 可能为 0。 */
     fun bookId(source: String?): Long {
         val root = parseObject(source) ?: return 0L
-        return root.firstLong("f1705m", "f2508m")?.takeIf { it > 0 } ?: 0L
+        return root.firstLong("f1705m", "f2508m", "m")?.takeIf { it > 0 } ?: 0L
     }
 
     /** data 无法解析时仍保留周期任务壳，用最小模板让任务可见并可编辑/删除。 */
@@ -62,43 +62,45 @@ internal object LchCycleDataConverter {
         fallbackTime: Long = System.currentTimeMillis()
     ): String? {
         val root = parseObject(source) ?: return null
-        val time = root.firstLong("f1696a", "f2499a")
+        val time = root.firstLong("f1696a", "f2499a", "a")
             ?.takeIf { it > 0 }
-            ?: parseTime(root.firstString("f1696a", "f2499a"))
+            ?: parseTime(root.firstString("f1696a", "f2499a", "a"))
             ?: fallbackTime
-        val memberIds = root.firstIds("f1703k", "f2506k")
+        val memberIds = root.firstIds("f1703k", "f2506k", "k")
             .map { mapId("member", it) }
             .filter { it > 0 }
-        val tagIds = root.firstIds("f1708p", "f2511p")
+        val tagIds = root.firstIds("f1708p", "f2511p", "p")
             .map { mapId("tag", it) }
             .filter { it > 0 }
+        val amount = root.firstDouble("g") ?: 0.0
+        val currencyAmount = root.firstDouble("f1709q", "f2512q", "q")?.takeIf { it != 0.0 } ?: amount
         val model = CycleDetailModel(
             time = time,
-            detailType = root.firstInt("f1697b", "f2500b") ?: 0,
+            detailType = root.firstInt("f1697b", "f2500b", "b") ?: 0,
             typeId = mapId("type", root.firstLong("c") ?: 0L),
             itemTypeId = mapId("itemType", root.firstLong("d") ?: 0L),
-            accountId = mapId("account", root.firstLong("f1698e", "f2501e") ?: 0L),
-            account2Id = mapId("account", root.firstLong("f1699f", "f2502f") ?: 0L),
-            shopId = mapId("shop", root.firstLong("f1713u", "f2516u") ?: 0L),
+            accountId = mapId("account", root.firstLong("f1698e", "f2501e", "e") ?: 0L),
+            account2Id = mapId("account", root.firstLong("f1699f", "f2502f", "f") ?: 0L),
+            shopId = mapId("shop", root.firstLong("f1713u", "f2516u", "u") ?: 0L),
             bookId = bookId,
-            amount = root.firstDouble("g") ?: 0.0,
-            currency = mapCurrency(root.firstInt("f1700h", "f2503h") ?: 0),
-            currencyAmount = root.firstDouble("f1709q", "f2512q") ?: 0.0,
-            accountAmount = root.firstDouble("f1715x", "f2518x") ?: 0.0,
-            accountAmount2 = root.firstDouble("f1716y", "f2519y") ?: 0.0,
-            isReimbursement = root.firstBool("f1701i", "f2504i") ?: false,
-            isNotInclude = root.firstBool("f1712t", "f2515t") ?: false,
-            bx = root.firstInt("f1702j", "f2505j") ?: 0,
-            isPre = root.firstBool("f1711s", "f2514s") ?: false,
+            amount = amount,
+            currency = mapCurrency(root.firstInt("f1700h", "f2503h", "h") ?: 0),
+            currencyAmount = currencyAmount,
+            accountAmount = root.firstDouble("f1715x", "f2518x", "x") ?: currencyAmount,
+            accountAmount2 = root.firstDouble("f1716y", "f2519y", "y") ?: 0.0,
+            isReimbursement = root.firstBool("f1701i", "f2504i", "i") ?: false,
+            isNotInclude = root.firstBool("f1712t", "f2515t", "t") ?: false,
+            bx = root.firstInt("f1702j", "f2505j", "j") ?: 0,
+            isPre = root.firstBool("f1711s", "f2514s", "s") ?: false,
             preferentialAmount = root.firstDouble("v") ?: 0.0,
             img = mapImage(root.rawString("img")),
-            remark = root.firstString("f1704l", "f2507l"),
+            remark = root.firstString("f1704l", "f2507l", "l"),
             memberIds = memberIds.takeIf { it.isNotEmpty() },
             tagIds = tagIds.takeIf { it.isNotEmpty() },
-            memberAmount = root.firstString("f1714w", "f2517w"),
-            handlingFee = root.firstDouble("f1706n", "f2509n") ?: 0.0,
-            outIncludeHandlingFee = root.firstBool("f1707o", "f2510o") ?: true,
-            interest = root.firstDouble("f1710r", "f2513r") ?: 0.0
+            memberAmount = root.firstString("f1714w", "f2517w", "w"),
+            handlingFee = root.firstDouble("f1706n", "f2509n", "n") ?: 0.0,
+            outIncludeHandlingFee = root.firstBool("f1707o", "f2510o", "o") ?: true,
+            interest = root.firstDouble("f1710r", "f2513r", "r") ?: 0.0
         )
         return model.toJson()
     }

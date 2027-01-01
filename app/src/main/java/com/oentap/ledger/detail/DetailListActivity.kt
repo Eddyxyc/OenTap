@@ -731,7 +731,10 @@ open class DetailListActivity : BaseActivity() {
                 val filtered = if (filterFrom < 0) byIds else byIds.filter { it.from == filterFrom }
                 if (limit > 0) filtered.sortedByDescending { it.time }.take(limit) else filtered
             }
-            val visible = DetailVisibility.filter(all, settings.hideSystemType)
+            // 周期/分期任务的「查看明细」是专用列表，必须显示系统类型的账单分期明细；
+            // 首页/普通明细列表仍按「隐藏系统明细」规则过滤。
+            val visible = if (cycleId > 0L || filterFrom == DetailEntity.FROM_CYCLE) all
+                else DetailVisibility.filter(all, settings.hideSystemType)
             val matched = queryFilter?.filter(visible) ?: visible
             val list = if (keyword.isBlank()) matched else matched.filter { matches(it, keyword) }
             loadedDetails = list

@@ -194,6 +194,7 @@ internal class LchPhotoImporter(
     fingerprint: String
 ) : LchPhotoSink {
     private val prefix = "lch_${fingerprint.take(12)}_"
+    private val directory by lazy { runCatching { DetailPhotoStore.photoDir(context) }.getOrNull() }
     private val mapped = mutableMapOf<String, String?>()
     private val missingNames = mutableSetOf<String>()
     private val created = mutableListOf<File>()
@@ -205,6 +206,19 @@ internal class LchPhotoImporter(
 
     override val missing: Int
         get() = missingNames.size
+
+    /** 同一份备份之前已复制成功的文件可以直接复用，不用再次授权目录。 */
+    fun pendingImages(needs: LchImageNeeds): LchImageNeeds {
+        if (needs.names.isEmpty()) return needs
+        val found = needs.names.filterTo(mutableSetOf()) { existing(it) != null }
+        return needs.excluding(found)
+    }
+
+    private fun existing(name: String): String? {
+        val dir = directory ?: return null
+        val target = File(dir, prefix + safeName(name))
+        return target.name.takeIf { target.isFile && target.length() > 0L }
+    }
 
     override fun map(images: List<String>): List<String> {
         if (scan?.source is LchPhotoSource.Archive) ensureArchive()
@@ -237,7 +251,7 @@ internal class LchPhotoImporter(
         created.clear()
     }
 
-    private fun resolve(name: String): String? = when (scan?.source) {
+    private fun resolve(name: String): String? = existing(name) ?: when (scan?.source) {
         is LchPhotoSource.Archive -> archiveTargets[name]
         is LchPhotoSource.Folder -> copyFolder(name)
         null -> null
@@ -245,7 +259,7 @@ internal class LchPhotoImporter(
 
     private fun copyFolder(name: String): String? {
         val document = scan?.files?.get(name.lowercase(Locale.ROOT)) ?: return null
-        val dir = runCatching { DetailPhotoStore.photoDir(context) }.getOrNull() ?: return null
+        val dir = directory ?: return null
         val target = File(dir, prefix + safeName(name))
         if (target.isFile && target.length() > 0L) return target.name
         val temp = File(dir, target.name + "." + System.nanoTime() + ".tmp")
@@ -275,7 +289,7 @@ internal class LchPhotoImporter(
         val source = scan?.source as? LchPhotoSource.Archive ?: return
         val wanted = scan.matched.associateBy { it.lowercase(Locale.ROOT) }
         if (wanted.isEmpty()) return
-        val dir = runCatching { DetailPhotoStore.photoDir(context) }.getOrNull() ?: return
+        val dir = directory ?: return
         var copiedBytes = 0L
         try {
             val input = context.contentResolver.openInputStream(source.uri) ?: return

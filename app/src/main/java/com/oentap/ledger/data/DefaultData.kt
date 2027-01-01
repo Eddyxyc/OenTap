@@ -1,5 +1,6 @@
 package com.oentap.ledger.data
 
+import androidx.room.withTransaction
 import com.oentap.ledger.data.entity.AccountBookEntity
 import com.oentap.ledger.data.entity.AppConfigEntity
 import com.oentap.ledger.data.entity.BudgetItemEntity
@@ -150,7 +151,8 @@ object DefaultData {
                 initialized = true
                 return
             }
-            initInternal(db)
+            // 初始化完成后再让并发启动的升级检查读到默认账本。
+            db.withTransaction { initInternal(db) }
             initialized = true
         }
     }

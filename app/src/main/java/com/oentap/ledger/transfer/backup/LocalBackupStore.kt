@@ -220,12 +220,25 @@ object LocalBackupStore {
      * 列表/备份/恢复三条路径都走这里，保证 SAF 目录与默认目录行为一致。
      */
     suspend fun writeBackup(context: Context, manager: BackupManager): String? {
+        // 先生成快照再创建目标文件：快照失败时不留下 0 字节/半截 .oentapbak 被列表当成有效备份。
+        val snapshot = try {
+            manager.createSnapshot()
+        } catch (e: Exception) {
+            return null
+        }
+        val name = newFileName(context)
+        val output = createOutput(context, name)
+        if (output == null) {
+            // SAF 下 createFile 成功但打开输出流失败时会留下空文档，一并清掉。
+            delete(context, name)
+            return null
+        }
         return try {
-            val name = newFileName(context)
-            val output = createOutput(context, name) ?: return null
-            output.use { stream -> manager.write(stream, manager.createSnapshot()) }
+            output.use { stream -> manager.write(stream, snapshot) }
             name
         } catch (e: Exception) {
+            // 写盘失败时删除残片，避免污染备份列表、挤占自动清理份数。
+            delete(context, name)
             null
         }
     }

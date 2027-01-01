@@ -40,8 +40,8 @@ enum class WidgetKind(
  */
 object WidgetRenderer {
 
-    /** MIUI 小部件的编辑入口 scheme（原版 xxjz://com.cxincx.free/...）。 */
-    const val MIUI_EDIT_URI = "xxjz://com.oentap.ledger/setting/"
+    /** 桌面上已有的旧编辑链接仍由 Manifest 接收。 */
+    const val MIUI_EDIT_URI = "oentap://com.oentap.ledger/setting/"
 
     private const val MIUI_WIDGET_CLIENT = "content://com.miui.personalassistant.widget.external"
     private const val MIUI_SUPPORT_METHOD = "isMiuiWidgetSupported"

@@ -100,6 +100,10 @@ interface AccountBookDao {
     @Query("SELECT * FROM account_book WHERE isDelete = 0 ORDER BY \"order\", id")
     suspend fun all(): List<AccountBookEntity>
 
+    /** 供整库备份使用：软删除账本及其数据也要保存。 */
+    @Query("SELECT * FROM account_book ORDER BY \"order\", id")
+    suspend fun allIncludingDeleted(): List<AccountBookEntity>
+
     @Query("UPDATE account_book SET isDelete = 1 WHERE id = :id")
     suspend fun softDelete(id: Long)
 }
@@ -252,6 +256,10 @@ interface CurrencyDao {
     @Query("SELECT * FROM currency WHERE isDelete = 0 ORDER BY \"order\", id")
     suspend fun all(): List<CurrencyEntity>
 
+    /** 供整库备份使用：软删除币种也要保存，避免明细引用悬空。 */
+    @Query("SELECT * FROM currency ORDER BY \"order\", id")
+    suspend fun allIncludingDeleted(): List<CurrencyEntity>
+
     @Query("SELECT * FROM currency WHERE isDelete = 0 ORDER BY \"order\", id")
     fun observe(): Flow<List<CurrencyEntity>>
 
@@ -338,4 +346,3 @@ interface TypeMapDao {
     @Query("SELECT * FROM type_map")
     suspend fun all(): List<TypeMapEntity>
 }
-

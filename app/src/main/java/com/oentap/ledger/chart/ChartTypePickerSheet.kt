@@ -1,160 +1,96 @@
 package com.oentap.ledger.chart
 
 import android.content.Context
-import android.view.View
-import com.google.android.material.bottomsheet.BottomSheetDialog
-import com.google.android.material.button.MaterialButton
-import com.oentap.ledger.databinding.ChartTypePickerFragmentBinding
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.oentap.ledger.R
+import com.oentap.ledger.core.Settings
+import com.oentap.ledger.data.entity.DetailEntity
 import com.oentap.ledger.extra.AccountChartActivity
+import com.oentap.ledger.ui.PickerChip
+import com.oentap.ledger.ui.PickerPanel
+import com.oentap.ledger.ui.showLedgerPicker
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/**
- * 报表类型选择弹窗（原版 chart.ChartTypePickerDialog）。
- *
- * 点图表页左上角标题弹出，按钮分「支出」「收入」两栏，当前类型高亮；
- * 选中后由调用方原地换标题并重新聚合（原版 ChartListActivity.showTypePicker，
- * 回调里 setType + loadData，不重开页面）。
- *
- * 弹窗内容与原版 ChartTypePickerDialog 一致：支出六个维度 + 逐月支出、收入六个维度 + 逐月收入、
- * 收支差（日/月/年）以及「资产报表」入口（复用已有的 [AccountChartActivity]）。
- * 逐月类型在图表明细页走另一套折线口径（[ChartListActivity] 的 loadEveryMonth）。
- */
-class ChartTypePickerSheet(
-    context: Context,
-    current: ChartType?,
-    /** 入口类型：0 通用 / 1 支出入口 / 2 收入入口 / 3 结余入口（原版 getChartPickerDialogType）。 */
-    private val pickerType: Int = 0
-) : BottomSheetDialog(context) {
+private data class ReportChoice(val label: String, val checked: Boolean, val select: () -> Unit)
 
-    private val binding = ChartTypePickerFragmentBinding.inflate(layoutInflater)
-
-    /** 选中某个类型时回调（此时弹窗已 dismissed）。 */
-    var onSelected: ((ChartType) -> Unit)? = null
-
-    init {
-        setContentView(binding.root)
-        hideUnsupported()
-        hideBySettings(context)
-        bindButtons(current)
-        binding.chartTypeAccountChart.setOnClickListener {
-            dismiss()
-            AccountChartActivity.start(context)
+internal fun Context.showChartTypePicker(current: ChartType?, from: Int, onSelected: (ChartType) -> Unit) {
+    val settings = Settings.get(this)
+    val types = ChartType.entries.filterNot { type ->
+        type.isLineChart || when (type.dimension) {
+            ChartDimension.TAG -> settings.hideTag
+            ChartDimension.MEMBER -> settings.hideMember
+            ChartDimension.SHOP -> settings.hideShop
+            ChartDimension.TYPE -> type == ChartType.INCOME_TYPE && !settings.showIncomeBig
+            else -> false
         }
     }
+    fun option(type: ChartType) = ReportChoice(type.titleOf(this), type == current) { onSelected(type) }
 
-    private fun bindButtons(current: ChartType?) {
-        val buttons = mapOf(
-            binding.chartTypeSpeedingItem to ChartType.SPEEDING_ITEM,
-            binding.chartTypeSpeeding to ChartType.SPEEDING_TYPE,
-            binding.chartTypeSpeedingTag to ChartType.SPEEDING_TAG,
-            binding.chartTypeSpeedingMember to ChartType.SPEEDING_MEMBER,
-            binding.chartTypeSpeedingShop to ChartType.SPEEDING_SHOP,
-            binding.chartTypeSpeedingAccount to ChartType.SPEEDING_ACCOUNT,
-            binding.chartTypeIncome to ChartType.INCOME_ITEM,
-            binding.chartTypeIncomeBig to ChartType.INCOME_TYPE,
-            binding.chartTypeIncomeTag to ChartType.INCOME_TAG,
-            binding.chartTypeIncomeMember to ChartType.INCOME_MEMBER,
-            binding.chartTypeIncomeShop to ChartType.INCOME_SHOP,
-            binding.chartTypeIncomeAccount to ChartType.INCOME_ACCOUNT,
-            binding.chartTypeSpeedingMonth to ChartType.SPEEDING_MONTH,
-            binding.chartTypeIncomeMonth to ChartType.INCOME_MONTH,
-            binding.chartTypeBalanceDay to ChartType.BALANCE_DAY,
-            binding.chartTypeBalance to ChartType.BALANCE,
-            binding.chartTypeBalanceYear to ChartType.BALANCE_YEAR
-        )
-        buttons.forEach { (button: MaterialButton, type: ChartType) ->
-            button.isChecked = type == current
-            button.setOnClickListener {
-                dismiss()
-                onSelected?.invoke(type)
+    // 逐月支出、逐月收入的下钻仅展示对应方向，收支差下钻可选两个方向。
+    val sections = buildList {
+        if (from != 3) {
+            add(R.string.chart_speeding to types.filter { it.detailType == DetailEntity.TYPE_SPEEDING }.map(::option))
+        }
+        if (from != 2) {
+            add(R.string.chart_income to types.filter { it.detailType == DetailEntity.TYPE_INCOME }.map(::option))
+        }
+        if (from !in 2..4) {
+            add(R.string.chart_balance to listOf(
+                option(ChartType.BALANCE_DAY), option(ChartType.BALANCE), option(ChartType.BALANCE_YEAR),
+                option(ChartType.SPEEDING_MONTH), option(ChartType.INCOME_MONTH),
+                ReportChoice(getString(R.string.account_chart_label), false) { AccountChartActivity.start(this@showChartTypePicker) }
+            ))
+        }
+    }
+    showLedgerPicker { close ->
+        PickerPanel(getString(R.string.action_swap_chart), close) {
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                val chipWidth = with(LocalDensity.current) { 15.sp.toDp() * 4 + 20.dp }
+                val columns = ((maxWidth + 8.dp) / (chipWidth + 8.dp)).toInt().coerceIn(1, 3)
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                    sections.forEach { (title, choices) ->
+                        ReportGroup(stringResource(title), choices, columns, close)
+                    }
+                }
             }
         }
     }
+}
 
-    /**
-     * 原版 ChartTypePickerDialog.java:108-140：按「功能开关」隐藏对应按钮
-     * （隐藏标签/角色/商家时两栏的按钮都去掉；关闭「收入大类」时去掉「收入大类」）。
-     */
-    private fun hideBySettings(context: Context) {
-        val settings = com.oentap.ledger.core.Settings.get(context)
-        if (settings.hideTag) {
-            listOf(binding.chartTypeSpeedingTag, binding.chartTypeIncomeTag)
-                .forEach { it.visibility = View.GONE }
-        }
-        if (settings.hideMember) {
-            listOf(binding.chartTypeSpeedingMember, binding.chartTypeIncomeMember)
-                .forEach { it.visibility = View.GONE }
-        }
-        if (settings.hideShop) {
-            listOf(binding.chartTypeSpeedingShop, binding.chartTypeIncomeShop)
-                .forEach { it.visibility = View.GONE }
-        }
-        if (!settings.showIncomeBig) {
-            binding.chartTypeIncomeBig.visibility = View.GONE
-        } else {
-            // 原版 ChartTypePickerDialog.java:108-110：开启「收入大类」时首个收入按钮改文案为「小类收入」。
-            binding.chartTypeIncome.setText(com.oentap.ledger.R.string.chart_type_income_item)
-        }
-    }
-
-    /**
-     * 原版 ChartTypePickerDialog.initView 尾部：mType 1 → removeBalance + removeIncome；
-     * 2 → removeBalance + removeSpeeding；3 → 只 removeBalance。
-     * （原版 getChartPickerDialogType：from==4→3，from==2→1，from==3→2，其余 0）
-     */
-    private fun hideUnsupported() {
-        when (pickerType) {
-            1 -> {
-                hideBalance()
-                hideIncome()
+@Composable
+private fun ReportGroup(title: String, choices: List<ReportChoice>, columns: Int, close: () -> Unit) {
+    // 先过滤再分行，四项排成 2+2，五项排成 3+2，末行按钮均分整行宽度。
+    val rowSize = if (choices.size == 4) minOf(2, columns) else columns
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, Modifier.padding(start = 4.dp).semantics { heading() }, fontSize = 14.sp,
+            fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        choices.chunked(rowSize).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { choice ->
+                    PickerChip(choice.label, choice.checked, Modifier.weight(1f).semantics { selected = choice.checked }) {
+                        close()
+                        choice.select()
+                    }
+                }
             }
-
-            2 -> {
-                hideBalance()
-                hideSpeeding()
-            }
-
-            3 -> hideBalance()
         }
-    }
-
-    /** 原版 removeBalance：收支差整栏 + 两个逐月按钮 + 资产报表入口。 */
-    private fun hideBalance() {
-        listOf(
-            binding.titleBalance,
-            binding.chartTypeBalance,
-            binding.chartTypeBalanceDay,
-            binding.chartTypeBalanceYear,
-            binding.chartTypeSpeedingMonth,
-            binding.chartTypeIncomeMonth,
-            binding.chartTypeAccountChart
-        ).forEach { it.visibility = View.GONE }
-    }
-
-    /** 原版 removeIncome：去掉收入整栏（含标题与逐月收入）。 */
-    private fun hideIncome() {
-        listOf(
-            binding.titleIncome,
-            binding.chartTypeIncome,
-            binding.chartTypeIncomeBig,
-            binding.chartTypeIncomeTag,
-            binding.chartTypeIncomeMember,
-            binding.chartTypeIncomeShop,
-            binding.chartTypeIncomeAccount,
-            binding.chartTypeIncomeMonth
-        ).forEach { it.visibility = View.GONE }
-    }
-
-    /** 原版 removeSpeeding：去掉支出整栏（含标题与逐月支出）。 */
-    private fun hideSpeeding() {
-        listOf(
-            binding.titleSpeeding,
-            binding.chartTypeSpeeding,
-            binding.chartTypeSpeedingItem,
-            binding.chartTypeSpeedingTag,
-            binding.chartTypeSpeedingMember,
-            binding.chartTypeSpeedingShop,
-            binding.chartTypeSpeedingAccount,
-            binding.chartTypeSpeedingMonth
-        ).forEach { it.visibility = View.GONE }
     }
 }

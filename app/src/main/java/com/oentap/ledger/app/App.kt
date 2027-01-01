@@ -23,11 +23,15 @@ class App : Application() {
         com.oentap.ledger.core.util.AppLog.log(this, "App", "启动，版本 " + com.oentap.ledger.BuildConfig.VERSION_NAME)
         // 到期类提醒随设备重启/升级重排（原版 StartupActivity 里同样会重排）
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            // 首次进程可能由小组件、后台任务或快捷指令启动。
+            try {
+                UpgradeMigration.runIfNeeded(this@App)
+            } catch (e: Exception) {
+                android.util.Log.w("UpgradeMigration", "启动页将重试升级检查", e)
+            }
             try {
                 com.oentap.ledger.setting.DueNotify.syncCredit(this@App)
                 com.oentap.ledger.setting.DueNotify.syncBorrow(this@App)
-
-
             } catch (e: Exception) {
                 android.util.Log.w("DueNotify", "sync failed", e)
             }

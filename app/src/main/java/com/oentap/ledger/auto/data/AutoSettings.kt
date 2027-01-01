@@ -93,6 +93,17 @@ class AutoSettings private constructor(private val sp: SharedPreferences) {
         get() = sp.getLong(KEY_DEFAULT_ACCOUNT, 0L)
         set(value) = sp.edit().putLong(KEY_DEFAULT_ACCOUNT, value).apply()
 
+    internal fun repairSelections(books: List<Long>, missingAccount: Long?) {
+        // 0 和 -1 表示当前账本或按商户记忆，只有正数才是指定的账本 ID。
+        val book = bookMode
+        val notification = notifyBookId
+        val editor = sp.edit()
+        if (book > 0 && book !in books) editor.remove(KEY_BOOK_MODE)
+        if (notification > 0 && notification !in books) editor.remove(KEY_NOTIFY_BOOK)
+        if (defaultAccountId == missingAccount) editor.remove(KEY_DEFAULT_ACCOUNT)
+        check(editor.commit())
+    }
+
     /** 角色：0 = 同商户记忆上次所选，1 = 账本中的默认角色。 */
     var memberMode: Int
         get() = sp.getInt(KEY_MEMBER_MODE, 1)

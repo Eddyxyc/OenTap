@@ -247,6 +247,7 @@
         <activity android:name="com.oentap.ledger.appwidget.MiuiWidgetDataSettingActivity" android:exported="true" android:excludeFromRecents="true" android:label="@string/setting_miui_widget_title" android:launchMode="singleTask" android:screenOrientation="portrait" android:taskAffinity=":miui_setting">
             <meta-data android:name="miuiWidgetTransitionAnimation" android:value="false" />
             <intent-filter>
+                <data android:host="${applicationId}" android:path="/setting/MiuiWidgetDataSettingActivity" android:scheme="oentap" />
                 <data android:host="${applicationId}" android:path="/setting/MiuiWidgetDataSettingActivity" android:scheme="xxjz" />
                 <action android:name="android.intent.action.VIEW" />
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
@@ -256,6 +257,7 @@
         <activity android:name="com.oentap.ledger.appwidget.MiuiWidgetDataSettingActivity2" android:exported="true" android:excludeFromRecents="true" android:label="@string/setting_miui_widget_title" android:launchMode="singleTask" android:screenOrientation="portrait" android:taskAffinity=":miui_setting2">
             <meta-data android:name="miuiWidgetTransitionAnimation" android:value="false" />
             <intent-filter>
+                <data android:host="${applicationId}" android:path="/setting/MiuiWidgetDataSettingActivity2" android:scheme="oentap" />
                 <data android:host="${applicationId}" android:path="/setting/MiuiWidgetDataSettingActivity2" android:scheme="xxjz" />
                 <action android:name="android.intent.action.VIEW" />
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
@@ -318,6 +320,17 @@
             android:taskAffinity=":scheme"
             android:theme="@android:style/Theme.NoDisplay">
             <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="oentap" />
+                <data android:scheme="xxjz" />
+                <data android:host="api" />
+                <data android:host="create" />
+                <data android:host="dialog" />
+            </intent-filter>
+            <!-- 兼容其他旧链接，同时让小组件的精确路径直接打开对应设置页。 -->
+            <intent-filter android:priority="-1">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />

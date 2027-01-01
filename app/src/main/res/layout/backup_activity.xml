@@ -1,50 +1,77 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout android:orientation="vertical" android:paddingBottom="16.0dip" android:layout_width="fill_parent" android:layout_height="wrap_content"
-  xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/setting_backup_export_local" style="@style/OenTapSettingsTitle" />
-    <LinearLayout style="@style/OenTapSettingsGroup">
-        <com.oentap.ledger.widget.CommonSettingTextView android:id="@id/tv_local_path"
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:scrollbars="none">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingTop="4dp"
+        android:paddingBottom="8dp">
+
+        <TextView style="@style/OenTapSettingsTitle"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="@string/setting_backup_export_local" />
+        <LinearLayout style="@style/OenTapSettingsGroup">
+            <com.oentap.ledger.widget.CommonSettingTextView android:id="@id/tv_local_path"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
-                app:title_text="@string/setting_backup_import_local_sub"
+                app:title_text="@string/setting_backup_export_local_path"
                 app:icon_src="@drawable/ot_archive" app:icon_tint="@color/settings_blue" />
-        <com.oentap.ledger.widget.CommonSettingSwitch android:id="@id/switch_local_auto"
+            <com.oentap.ledger.widget.CommonSettingSwitch android:id="@id/switch_local_auto"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
-                app:cs_sub_title="@string/setting_backup_export_auto_local" app:cs_title="@string/setting_backup_export_auto" />
-    </LinearLayout>
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/setting_backup_export_web" style="@style/OenTapSettingsTitle" />
-    <com.google.android.material.card.MaterialCardView android:id="@id/layout_account" style="@style/OenTapFormCard"
-        android:layout_marginLeft="12dp" android:layout_marginRight="12dp" android:layout_marginBottom="12dp">
-        <LinearLayout android:gravity="center" android:orientation="vertical" android:id="@id/layout_account_empty" android:paddingTop="16.0dip" android:paddingBottom="16.0dip" android:visibility="visible" android:layout_width="fill_parent" android:layout_height="wrap_content">
-            <TextView android:textColor="?colorPrimary" android:gravity="center_vertical" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/backup_login_empty" android:drawablePadding="8.0dip" app:drawableLeftCompat="@drawable/ot_cloud" app:drawableTint="?colorPrimary" style="@style/Text.Normal" />
-            <com.oentap.ledger.widget.CommonTextTipView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginHorizontal="16dp" android:layout_marginVertical="8dp" app:text_tip_cancelable="false" app:tip_icon="@drawable/ot_cloud" app:text_tip_text="@string/backup_login_tip2" />
+                app:cs_title="@string/setting_backup_export_auto"
+                app:cs_sub_title="@string/setting_backup_export_auto_local" />
         </LinearLayout>
-        <LinearLayout android:gravity="center_vertical" android:orientation="horizontal" android:id="@id/layout_account_login" android:padding="16.0dip" android:visibility="gone" android:layout_width="fill_parent" android:layout_height="wrap_content">
-            <TextView android:gravity="center_vertical" android:id="@id/tv_account" android:layout_width="0.0dip" android:layout_height="wrap_content" android:drawablePadding="8.0dip" android:layout_weight="1.0" app:drawableLeftCompat="@drawable/ot_cloud" style="@style/Text.Normal.SingleLine" />
-            <ImageView android:layout_width="wrap_content" android:layout_height="wrap_content" android:src="@drawable/ic_logout" />
+
+        <TextView style="@style/OenTapSettingsTitle"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="@string/setting_backup_export_web" />
+        <LinearLayout style="@style/OenTapSettingsGroup">
+            <com.oentap.ledger.widget.CommonSettingTextView android:id="@id/layout_account"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                app:title_text="@string/backup_login_tip2"
+                app:icon_src="@drawable/ot_cloud" app:icon_tint="@color/settings_teal" />
+            <com.oentap.ledger.widget.CommonSettingSwitch android:id="@id/switch_web_auto"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                app:cs_click_layout="false" app:cs_switch_clickable="false"
+                app:cs_title="@string/setting_backup_export_auto"
+                app:cs_sub_title="@string/setting_backup_export_auto_web" />
+            <com.oentap.ledger.widget.CommonSettingSwitch android:id="@id/switch_quick_sync"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                app:cs_click_layout="false" app:cs_switch_clickable="false"
+                app:cs_title="@string/setting_backup_quick_sync"
+                app:cs_sub_title="@string/setting_backup_quick_sync_sub" />
+            <com.oentap.ledger.widget.CommonSettingSwitch android:id="@id/ckb_wifi"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                app:cs_title="@string/setting_backup_export_auto_wifi"
+                app:cs_sub_title="@string/setting_backup_export_auto_wifi_sub" />
         </LinearLayout>
-    </com.google.android.material.card.MaterialCardView>
-    <LinearLayout style="@style/OenTapSettingsGroup">
-        <com.oentap.ledger.widget.CommonSettingSwitch android:id="@id/switch_web_auto"
+
+        <TextView style="@style/OenTapSettingsTitle"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="@string/menu_setting" />
+        <LinearLayout style="@style/OenTapSettingsGroup">
+            <com.oentap.ledger.widget.CommonSettingTextView android:id="@id/tv_hour"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
-                app:cs_click_layout="false" app:cs_sub_title="@string/setting_backup_export_auto_web" app:cs_switch_clickable="false" app:cs_title="@string/setting_backup_export_auto" />
-        <com.oentap.ledger.widget.CommonSettingSwitch android:id="@id/switch_quick_sync"
+                app:title_text="@string/setting_backup_time"
+                app:ct_tip_text="@string/setting_backup_time_tip" />
+            <com.oentap.ledger.widget.CommonSettingTextView android:id="@id/tv_device"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
-                app:cs_click_layout="false" app:cs_sub_title="@string/setting_backup_quick_sync_sub" app:cs_switch_clickable="false" app:cs_title="@string/setting_backup_quick_sync" />
-        <com.oentap.ledger.widget.CommonSettingSwitch android:id="@id/ckb_wifi"
+                app:title_text="@string/setting_backup_device_name"
+                app:ct_tip_text="@string/setting_backup_device_name_tip" />
+            <com.oentap.ledger.widget.CommonSettingTextView android:id="@id/ckb_data"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
-                app:cs_sub_title="@string/setting_backup_export_auto_wifi_sub" app:cs_title="@string/setting_backup_export_auto_wifi" />
+                app:title_text="@string/setting_backup_data_auto"
+                app:ct_tip_text="@string/setting_backup_data_auto_tip" />
+        </LinearLayout>
+
+        <com.oentap.ledger.widget.CommonErrorTipView android:id="@id/tv_close_manage_tip"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginStart="12dp" android:layout_marginEnd="12dp"
+            android:visibility="gone" app:error_tip_cancelable="false"
+            app:error_tip_text="@string/setting_backup_data_auto_close_tip" />
     </LinearLayout>
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/menu_setting" style="@style/OenTapSettingsTitle" />
-    <LinearLayout style="@style/OenTapSettingsGroup">
-        <com.oentap.ledger.widget.CommonSettingTextView android:id="@id/tv_hour"
-                android:layout_width="match_parent" android:layout_height="wrap_content"
-                app:ct_tip_text="@string/setting_backup_time_tip" app:title_text="@string/setting_backup_time" />
-        <com.oentap.ledger.widget.CommonSettingTextView android:id="@id/tv_device"
-                android:layout_width="match_parent" android:layout_height="wrap_content"
-                app:ct_tip_text="@string/setting_backup_device_name_tip" app:title_text="@string/setting_backup_device_name" />
-        <com.oentap.ledger.widget.CommonSettingTextView android:id="@id/ckb_data"
-                android:layout_width="match_parent" android:layout_height="wrap_content"
-                app:ct_tip_text="@string/setting_backup_data_auto_tip" app:ct_tip_title="@string/setting_backup_data_auto" app:title_text="@string/setting_backup_data_auto" />
-    </LinearLayout>
-    <com.oentap.ledger.widget.CommonErrorTipView android:id="@id/tv_close_manage_tip" android:visibility="gone" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginHorizontal="16dp" android:layout_marginVertical="8dp" app:error_tip_cancelable="false" app:error_tip_text="@string/setting_backup_data_auto_close_tip" />
-</LinearLayout>
+</androidx.core.widget.NestedScrollView>

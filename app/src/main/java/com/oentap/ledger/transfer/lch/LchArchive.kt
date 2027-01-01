@@ -37,28 +37,37 @@ internal data class LchPreview(
             .filter { it > 0 }
             .distinct()
     }
-    val photoReferences by lazy {
-        val detailReferences = (books.values.asSequence().flatten() + deletedBooks.values.asSequence().flatten())
-            .flatMap { LchPhotos.parse(it.text("img")).asSequence() }
-        val cycleReferences = rows["CycleEntity"].orEmpty().asSequence()
-            .flatMap { LchPhotos.parse(LchCycleDataConverter.image(it.text("data"))).asSequence() }
-        val iconReferences = sequenceOf("AccountEntity", "TypeEntity", "ItemTypeEntity")
-            .flatMap { table -> rows[table].orEmpty().asSequence() }
-            .mapNotNull { it.text("icon") }
-            .filter { LchPhotos.isLocalImage(it) }
-            .map { it.removePrefix("file:") }
-        (detailReferences + cycleReferences + iconReferences)
-            .distinct()
-            .toList()
+    // 读库时解析一次，预览和实际写入共用同一批图片引用。
+    val detailPhotos = buildMap {
+        for (book in books.values + deletedBooks.values) for (row in book) {
+            val entries = LchPhotos.parse(row.text("img")).ifEmpty { LchPhotos.parse(row.text("photo")) }
+            if (entries.isNotEmpty()) put(row.id, entries)
+        }
     }
-    val localPhotoNames by lazy {
-        photoReferences.mapNotNull { LchPhotos.localName(it) }.distinct()
+    val cyclePhotos = buildMap {
+        for (row in rows["CycleEntity"].orEmpty()) {
+            val entries = LchPhotos.parse(LchCycleDataConverter.image(row.text("data")))
+            if (entries.isNotEmpty()) put(row.id, entries)
+        }
     }
-    val remotePhotoCount by lazy { photoReferences.count { LchPhotos.isRemote(it) } }
-    val photoDetailCount by lazy {
-        (books.values.asSequence().flatten() + deletedBooks.values.asSequence().flatten())
-            .count { LchPhotos.parse(it.text("img")).isNotEmpty() }
-    }
+    val photoReferences = (detailPhotos.values + cyclePhotos.values).flatten().distinct()
+    val remotePhotoCount = photoReferences.count(LchPhotos::isRemote)
+    val photoDetailCount get() = detailPhotos.size
+
+    private fun iconNames(vararg tables: String): Set<String> = tables.asSequence()
+        .flatMap { rows[it].orEmpty().asSequence() }
+        .mapNotNull { it.text("icon") }
+        .filter(LchPhotos::isLocalImage)
+        .mapNotNull(LchPhotos::localName)
+        .toSet()
+
+    val imageNeeds = LchImageNeeds(
+        bills = photoReferences.mapNotNull(LchPhotos::localName).toSet(),
+        categories = iconNames("TypeEntity", "ItemTypeEntity"),
+        accounts = iconNames("AccountEntity")
+    )
+    val localPhotoNames get() = imageNeeds.names
+
     fun name(id: Long) = bookNames[id] ?: if (id == 0L) "导入账本" else "账本 $id"
 }
 

@@ -1,8 +1,17 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("com.google.devtools.ksp")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+val keystoreProperties = Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+// 本地正式发布用专用 release keystore；没有密钥文件的源码构建（如 PR/CI）回退 debug 签名。
+val releaseSigningName = if (keystoreProperties.getProperty("storeFile") != null) "release" else "debug"
 
 android {
     namespace = "com.oentap.ledger"
@@ -12,9 +21,20 @@ android {
         applicationId = "com.oentap.ledger"
         minSdk = 24
         targetSdk = 36
-        versionCode = 140
-        versionName = "0.0.34"
+        versionCode = 141
+        versionName = "0.0.35"
         multiDexEnabled = true
+    }
+
+    signingConfigs {
+        create("release") {
+            if (keystoreProperties.getProperty("storeFile") != null) {
+                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
     }
 
     buildTypes {
@@ -26,10 +46,11 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName(releaseSigningName)
         }
         create("preview") {
             initWith(getByName("release"))
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(releaseSigningName)
             matchingFallbacks += "release"
         }
     }
@@ -121,4 +142,3 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 }
-

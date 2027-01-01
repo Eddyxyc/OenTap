@@ -61,7 +61,8 @@ object WebDavBackupStore {
         val prefs = TransferPrefs.get(context)
         prefs.lastBackupTimeWeb = System.currentTimeMillis()
         prefs.lastBackupFile = name
-        pruneRemote(context, client, prefs.backupMaxCount)
+        // 与本地一致：用户关闭「自动管理备份文件」时不得删除云端的旧备份。
+        if (prefs.autoManageBackups) pruneRemote(context, client, prefs.backupMaxCount)
         name
     }
 

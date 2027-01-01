@@ -141,5 +141,32 @@ class LchConvertersTest {
         assertTrue(InstallmentCustomCodec.fromJson(null).isEmpty())
     }
 
+    @Test fun convertsLegacySingleLetterInstallmentTemplateFields() {
+        val source = """{"a":"2024-01-02 03:04:05","b":0,"c":10,"d":20,"e":30,"f":31,"g":139.0,"h":2,"i":false,"j":0,"k":[40],"l":"旧版分期","m":8,"n":1.5,"o":true,"p":[50]}"""
+        val converted = LchCycleDataConverter.convert(
+            source = source, bookId = 99,
+            mapId = { kind, oldId -> mapped(oldId, kind) },
+            mapCurrency = { it + 1 }, fallbackTime = 1
+        )
+        val model = CycleDetailModel.from(converted)!!
+        assertEquals(mapped(10, "type"), model.typeId)
+        assertEquals(mapped(20, "itemType"), model.itemTypeId)
+        assertEquals(mapped(30, "account"), model.accountId)
+        assertEquals(mapped(31, "account"), model.account2Id)
+        assertEquals(139.0, model.amount, 0.0)
+        assertEquals(139.0, model.currencyAmount, 0.0)
+        assertEquals(3, model.currency)
+        assertEquals("旧版分期", model.remark)
+        assertEquals(1.5, model.handlingFee, 0.0)
+        assertEquals(listOf(mapped(40, "member")), model.memberIds)
+        assertEquals(listOf(mapped(50, "tag")), model.tagIds)
+        assertEquals(
+            SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).parse("2024-01-02 03:04:05")!!.time,
+            model.time
+        )
+        assertEquals(8L, LchCycleDataConverter.bookId(source))
+        assertEquals(listOf(30L, 31L), LchCycleDataConverter.accountIds(source))
+    }
+
     private fun mapped(oldId: Long, kind: String): Long = oldId * 100 + kind.hashCode() % 7
 }

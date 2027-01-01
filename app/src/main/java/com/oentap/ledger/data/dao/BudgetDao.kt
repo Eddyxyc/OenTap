@@ -20,6 +20,10 @@ interface BudgetDao {
     @Query("SELECT * FROM budget_item WHERE bookId = :bookId ORDER BY \"order\", id")
     suspend fun list(bookId: Long): List<BudgetItemEntity>
 
+    /** 供整库备份使用：不需要依赖账本列表，包含已删除账本里的预算。 */
+    @Query("SELECT * FROM budget_item ORDER BY bookId, \"order\", id")
+    suspend fun all(): List<BudgetItemEntity>
+
     @Query("SELECT * FROM budget_item WHERE bookId = :bookId ORDER BY \"order\", id")
     fun observe(bookId: Long): Flow<List<BudgetItemEntity>>
 

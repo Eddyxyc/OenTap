@@ -65,8 +65,11 @@ class LchImportActivity : GlassPage() {
     private var preview by mutableStateOf<LchPreview?>(null)
     private var busy by mutableStateOf(false)
     private var error by mutableStateOf<String?>(null)
+    /** 同一份 .lch 已导入过：预览页提示，再次确认会新增一份账本/明细而不是静默覆盖。 */
+    private var alreadyImported by mutableStateOf(false)
     private var encrypted by mutableStateOf(false)
     private var enterPassword by mutableStateOf(false)
+    private var pendingImages by mutableStateOf(LchImageNeeds())
     private var photoSource by mutableStateOf<LchPhotoSource?>(null)
     private var photoScan by mutableStateOf<LchPhotoScan?>(null)
     private var photoScanning by mutableStateOf(false)
@@ -74,7 +77,10 @@ class LchImportActivity : GlassPage() {
     private var photoError by mutableStateOf<String?>(null)
     private val password = TextFieldState()
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { picked ->
-        if (picked != null) select(picked)
+        if (picked != null) {
+            photoSource = null
+            select(picked)
+        }
     }
     private val photoFolderPicker =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { picked ->
@@ -83,7 +89,7 @@ class LchImportActivity : GlassPage() {
     private val photoArchivePicker =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { picked ->
             if (picked != null) {
-                val displayName = TableReader.displayName(this, picked, "账单图片.zip")
+                val displayName = TableReader.displayName(this, picked, "图片.zip")
                 if (!displayName.endsWith(".zip", ignoreCase = true)) {
                     photoError = "请选择 .zip 格式的图片压缩包。"
                 } else {
@@ -155,6 +161,9 @@ class LchImportActivity : GlassPage() {
         encrypted = false
         enterPassword = false
         error = null
+        alreadyImported = false
+        pendingImages = LchImageNeeds()
+        photoScanning = false
         photoScan = null
         photoError = null
         uri = picked
@@ -174,9 +183,9 @@ class LchImportActivity : GlassPage() {
         val colors = MiuixTheme.colorScheme
         val group = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)
         LaunchedEffect(data?.fingerprint, photoSource, photoRequest) {
-            val current = data
             val source = photoSource
-            if (current == null || source == null || current.localPhotoNames.isEmpty()) {
+            val wanted = pendingImages.names
+            if (data == null || source == null || wanted.isEmpty()) {
                 photoScan = null
                 photoScanning = false
                 return@LaunchedEffect
@@ -185,7 +194,7 @@ class LchImportActivity : GlassPage() {
             photoScanning = true
             try {
                 photoScan = withContext(Dispatchers.IO) {
-                    LchPhotoScanner.scan(this@LchImportActivity, source, current.localPhotoNames)
+                    LchPhotoScanner.scan(this@LchImportActivity, source, wanted)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -227,6 +236,12 @@ class LchImportActivity : GlassPage() {
                     }
                 }
                 error?.let { LedgerNotice(it, group, error = !encrypted || enterPassword) }
+                if (data != null && alreadyImported) {
+                    LedgerNotice(
+                        "这份备份已经导入过。继续导入会新增一份账本和明细，不会删除上次导入的数据。",
+                        group
+                    )
+                }
                 if (encrypted && data == null && !busy) {
                     TextButton(text = "改用小星记账 .xls 导入", modifier = group.fillMaxWidth(),
                         colors = if (enterPassword) ButtonDefaults.textButtonColors() else ButtonDefaults.textButtonColorsPrimary(),
@@ -256,10 +271,16 @@ class LchImportActivity : GlassPage() {
                             fontSize = 14.sp, color = colors.onSurfaceVariantSummary)
                     }
                 }
-                if (data.photoReferences.isNotEmpty()) {
+                if (pendingImages.names.isNotEmpty()) {
                     item {
-                        SmallTitle("账单图片 · ${data.photoDetailCount} 笔明细")
-                        Card(group) { PhotoOptions(data) }
+                        SmallTitle("待匹配的图片")
+                        Card(group) { PhotoOptions(pendingImages) }
+                    }
+                }
+                if (data.remotePhotoCount > 0) {
+                    item {
+                        Text("将保留 ${data.remotePhotoCount} 张网络图片的链接。", group.padding(horizontal = 8.dp),
+                            fontSize = 14.sp, color = colors.onSurfaceVariantSummary)
                     }
                 }
                 item {
@@ -320,32 +341,32 @@ class LchImportActivity : GlassPage() {
     }
 
     @Composable
-    private fun PhotoOptions(data: LchPreview) {
+    private fun PhotoOptions(needs: LchImageNeeds) {
         val colors = MiuixTheme.colorScheme
         val selected = photoSource
         val scan = photoScan
         Column(Modifier.fillMaxWidth().padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (data.localPhotoNames.isNotEmpty()) {
-                PhotoChoice(R.drawable.ot_camera, "账单图片文件夹", selected is LchPhotoSource.Folder,
-                    scan?.displayName?.takeIf { selected is LchPhotoSource.Folder }) {
-                    photoFolderPicker.launch(null)
-                }
-                PhotoChoice(R.drawable.ot_archive, "图片压缩包（.zip）", selected is LchPhotoSource.Archive,
-                    (selected as? LchPhotoSource.Archive)?.name) {
-                    photoArchivePicker.launch(arrayOf(
-                        "application/zip", "application/x-zip-compressed", "application/octet-stream"
-                    ))
-                }
-                val failed = photoError != null || scan?.let { !it.readable || it.matched.isEmpty() } == true
-                Text(photoStatus(data), Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    color = if (failed) colors.error else colors.onSurfaceVariantSummary,
-                    fontSize = 14.sp, lineHeight = 20.sp)
+            val summary = buildList {
+                if (needs.bills.isNotEmpty()) add("账单图片 ${needs.bills.size} 张")
+                if (needs.categories.isNotEmpty()) add("分类图标 ${needs.categories.size} 个")
+                if (needs.accounts.isNotEmpty()) add("账户图标 ${needs.accounts.size} 个")
+            }.joinToString(" · ")
+            Text(summary, Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                fontWeight = FontWeight.Medium, fontSize = 15.sp, lineHeight = 22.sp)
+            PhotoChoice(R.drawable.ot_camera, "选择图片文件夹", selected is LchPhotoSource.Folder,
+                scan?.displayName?.takeIf { selected is LchPhotoSource.Folder }) {
+                photoFolderPicker.launch(null)
             }
-            if (data.remotePhotoCount > 0) {
-                Text("导入时会保留 ${data.remotePhotoCount} 张网络图片的链接。",
-                    Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    color = colors.onSurfaceVariantSummary, fontSize = 14.sp, lineHeight = 20.sp)
+            PhotoChoice(R.drawable.ot_archive, "选择图片压缩包（.zip）", selected is LchPhotoSource.Archive,
+                (selected as? LchPhotoSource.Archive)?.name) {
+                photoArchivePicker.launch(arrayOf(
+                    "application/zip", "application/x-zip-compressed", "application/octet-stream"
+                ))
             }
+            val failed = photoError != null || scan?.let { !it.readable || it.matched.isEmpty() } == true
+            Text(photoStatus(needs.names.size), Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                color = if (failed) colors.error else colors.onSurfaceVariantSummary,
+                fontSize = 14.sp, lineHeight = 20.sp)
         }
     }
 
@@ -375,13 +396,12 @@ class LchImportActivity : GlassPage() {
         }
     }
 
-    private fun photoStatus(data: LchPreview): String {
+    private fun photoStatus(total: Int): String {
         photoError?.let { return it }
-        val total = data.localPhotoNames.size
         if (photoSource == null) {
-            return "$total 张本地图片需单独恢复。请选择备份旁的「账单图片」文件夹或未加密的 ZIP 压缩包。"
+            return "可选含原图的文件夹或未加密的 ZIP，按文件名匹配。也可以直接导入账本。"
         }
-        if (photoScanning) return "正在匹配账单图片…"
+        if (photoScanning) return "正在匹配图片…"
         val scan = photoScan ?: return "正在准备…"
         return when {
             !scan.readable -> "无法读取所选内容，请重新选择。"
@@ -404,18 +424,25 @@ class LchImportActivity : GlassPage() {
             try {
                 val db = AppDatabase.get(applicationContext)
                 if (data == null) {
-                    preview = withContext(Dispatchers.IO) {
+                    val loaded = withContext(Dispatchers.IO) {
                         val stream = if (selected != null) contentResolver.openInputStream(selected)
                             else LocalBackupStore.openInput(applicationContext, fileName)
                         if (stream == null) throw ImportProblem("无法打开文件，请重新选择。")
-                        val parsed = stream.use { LchArchive.read(cacheDir, it, key) }
-                        LchImporter(db, parsed, context = this@LchImportActivity).ensureNew()
-                        parsed
+                        stream.use { LchArchive.read(cacheDir, it, key) }
                     }
+                    alreadyImported = withContext(Dispatchers.IO) {
+                        LchImporter(db, loaded, context = this@LchImportActivity).isAlreadyImported()
+                    }
+                    pendingImages = withContext(Dispatchers.IO) {
+                        LchPhotoImporter(applicationContext, null, loaded.fingerprint).pendingImages(loaded.imageNeeds)
+                    }
+                    if (pendingImages.names.isEmpty()) photoSource = null
+                    photoScanning = photoSource != null
+                    preview = loaded
                 } else {
                     val photoSink = LchPhotoImporter(applicationContext, selectedPhotos, data.fingerprint)
                     val result = withContext(Dispatchers.IO) {
-                        LchImporter(db, data, photoSink, this@LchImportActivity).save()
+                        LchImporter(db, data, photoSink, this@LchImportActivity).save(allowDuplicate = alreadyImported)
                     }
                     Settings.get(this@LchImportActivity).currentBookId = result.bookId
                     MemberNamesCache.refreshAsync(applicationContext)

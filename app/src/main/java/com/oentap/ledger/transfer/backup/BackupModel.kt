@@ -84,7 +84,9 @@ data class BackupSnapshot(
     val autoShopMaps: List<com.oentap.ledger.data.entity.AutoShopMapEntity> = emptyList(),
     val autoTagMaps: List<com.oentap.ledger.data.entity.AutoTagMapEntity> = emptyList(),
     /** 自动记账待确认草稿（v6 起；原版 auto_draft）。 */
-    val autoDrafts: List<com.oentap.ledger.data.entity.AutoDraftEntity> = emptyList()
+    val autoDrafts: List<com.oentap.ledger.data.entity.AutoDraftEntity> = emptyList(),
+    /** 用户 SharedPreferences（v9 起；按白名单保存，值保留原始类型）。 */
+    val preferences: List<BackupPreference> = emptyList()
 ) {
     val detailCount: Int get() = details.size + deletedDetails.size
 
@@ -93,6 +95,8 @@ data class BackupSnapshot(
         const val PREVIOUS_FORMAT = "xxjz-beta-backup"
 
         /**
+         * v9：补齐软删除账本/账户/分类/字典/币种与全部明细；加入 SharedPreferences 用户设置、
+         * 账户/分类自定义图标文件，以及跨设备路径归一化。
          * v8：快照新增预算分组、类别到商家记忆和余额调整默认勾选状态。
          * v7：快照新增导入批次历史（import_batch）。原版整库文件备份天然包含
          * `ImportBillEntity`，恢复后「导入管理」列表不丢；Beta 早前只备份明细，批次历史会丢。
@@ -102,7 +106,7 @@ data class BackupSnapshot(
          * v3：备份容器从「纯 JSON」改为 ZIP（data.json + photo/ 账单图片），
          * 内容补上 app_config 全量键值。v1/v2 的旧 JSON 备份仍可直接恢复。
          */
-        const val VERSION = 8
+        const val VERSION = 9
 
         /**
          * 恢复时需要清空的表（本快照备份的这部分数据）。

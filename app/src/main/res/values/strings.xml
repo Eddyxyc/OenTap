@@ -299,6 +299,9 @@
     <string name="alipay_standard_sdk_loading_go_pay">Go to Alipay for payment</string>
     <string name="androidx_startup">androidx.startup</string>
     <string name="app_name">一点记</string>
+    <string name="startup_storage_error">暂时无法打开账本</string>
+    <string name="startup_storage_retry_hint">请检查手机剩余空间后重试。为保护本地账单，请保留应用及其数据。</string>
+    <string name="startup_retry">重试</string>
     <string name="appbar_scrolling_view_behavior">com.google.android.material.appbar.AppBarLayout$ScrollingViewBehavior</string>
     <string name="auto_account_book_setting">默认账本</string>
     <string name="auto_account_default">默认账户</string>
@@ -1416,7 +1419,7 @@ Documents/一点记/数据备份
     <string name="import_bill_tip_xxjz">按账户名识别类型和图标，确认导入时按原名创建缺少的账户。</string>
     <string name="import_lch">小星记账.lch</string>
     <string name="import_button_lch">选择 .lch 文件</string>
-    <string name="import_bill_tip_lch">选取备份后自动读取；可在预览中选择「账单图片」文件夹或图片压缩包，一并恢复账单图片。</string>
+    <string name="import_bill_tip_lch">选择 .lch 备份后，先预览账本和明细，再确认导入。</string>
     <string name="import_book">导入至</string>
     <string name="import_button_alipay">导入支付宝账单</string>
     <string name="import_button_custom">导入模板文件</string>

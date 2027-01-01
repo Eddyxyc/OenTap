@@ -501,6 +501,12 @@ class Settings private constructor(private val sp: SharedPreferences) {
             sp.edit().putLong(KEY_CURRENT_BOOK_ID, value).apply()
         }
 
+    internal fun ensureCurrentBook(books: List<Long>) {
+        if (currentBookId !in books) {
+            check(sp.edit().putLong(KEY_CURRENT_BOOK_ID, books.first()).commit())
+        }
+    }
+
     // ---------------- 功能开关（功能展示） ----------------
 
     var showBudget: Boolean

@@ -36,6 +36,10 @@ interface DetailDao {
     @Query("SELECT * FROM detail WHERE id = :id")
     suspend fun findById(id: Long): DetailEntity?
 
+    /** 供整库备份使用：包含所有明细与各账本回收站/软删除明细。 */
+    @Query("SELECT * FROM detail ORDER BY time DESC, id DESC")
+    suspend fun allIncludingDeleted(): List<DetailEntity>
+
     @Query("SELECT * FROM detail WHERE id = :id")
     fun observeById(id: Long): Flow<DetailEntity?>
 

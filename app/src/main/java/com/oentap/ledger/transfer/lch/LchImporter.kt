@@ -134,15 +134,18 @@ internal class LchImporter(
     private fun lookup(table: String, id: Long) = sourceIndex[table]?.get(id)
 
     suspend fun ensureNew() {
-        if (db.appConfigDao().get(imported) != null) throw ImportProblem("这份备份已经导入过了。")
+        if (isAlreadyImported()) throw ImportProblem("这份备份已经导入过了。")
     }
 
-    suspend fun save(): LchImportResult {
+    /** 同一份备份是否已导入过（用于预览页提示可再次导入）。 */
+    suspend fun isAlreadyImported(): Boolean = db.appConfigDao().get(imported) != null
+
+    suspend fun save(allowDuplicate: Boolean = false): LchImportResult {
         try {
-            ensureNew()
+            if (!allowDuplicate) ensureNew()
             val images = prepareImages()
             return db.withTransaction {
-                ensureNew()
+                if (!allowDuplicate) ensureNew()
                 val currentBooks = db.accountBookDao().all()
                 val names = currentBooks.mapTo(mutableListOf()) { it.name }
                 var reusableBook = reusableDefaultBook(currentBooks)
@@ -282,18 +285,8 @@ internal class LchImporter(
             return LchPhotos.encode(mapped)
         }
 
-        val details = HashMap<Long, String?>()
-        for (rows in (source.books.values + source.deletedBooks.values)) {
-            for (row in rows) {
-                val refs = LchPhotos.parse(row.text("img"))
-                if (refs.isNotEmpty()) details[row.id] = map(refs)
-            }
-        }
-        val cycleImages = HashMap<Long, String?>()
-        for (row in source.rows["CycleEntity"].orEmpty()) {
-            val refs = LchPhotos.parse(LchCycleDataConverter.image(row.text("data")))
-            if (refs.isNotEmpty()) cycleImages[row.id] = map(refs)
-        }
+        val details = source.detailPhotos.mapValues { map(it.value) }
+        val cycleImages = source.cyclePhotos.mapValues { map(it.value) }
         fun mapIcon(raw: String?, account: Boolean): String? {
             if (raw == null || !LchPhotos.isLocalImage(raw)) return null
             val entry = raw.trim().removePrefix("file:")

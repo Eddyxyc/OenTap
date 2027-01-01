@@ -198,6 +198,14 @@ object WidgetPrefs {
     private const val KEY_MATCH = "match"
     private const val KEY_BOOK = "book"
 
+    internal fun repairBook(context: Context, books: List<Long>) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val book = prefs.getLong(KEY_BOOK, 0L)
+        if (book > 0 && book !in books) {
+            check(prefs.edit().remove(KEY_BOOK).commit())
+        }
+    }
+
     fun load(context: Context): WidgetConfig {
         val sp = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val config = WidgetConfig()

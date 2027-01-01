@@ -15,7 +15,7 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
 import com.oentap.ledger.R
-import com.oentap.ledger.core.base.XxSettingActivity
+import com.oentap.ledger.core.base.GlassViewActivity
 import com.oentap.ledger.databinding.BackupActivityBinding
 import com.oentap.ledger.extra.HelpActivity
 import com.oentap.ledger.transfer.TransferPrefs
@@ -36,7 +36,9 @@ import kotlinx.coroutines.withContext
  * - 底部「恢复数据 / 立即备份」：恢复打开原版底部弹窗（本地 / 云盘两个 Tab），备份弹「备份数据至本地 / 云盘」
  * - 标题栏问号菜单打开内置帮助页 support/backup/index.html
  */
-class BackupActivity : XxSettingActivity() {
+class BackupActivity : GlassViewActivity() {
+    // 内容在标题栏和底部操作栏之间独立滚动。
+    override val expandableTitle = false
 
     private lateinit var binding: BackupActivityBinding
     private lateinit var prefs: TransferPrefs
@@ -59,13 +61,13 @@ class BackupActivity : XxSettingActivity() {
         }
 
         bindLocal()
-        bindCloud()
         bindSettings()
     }
 
     override fun onResume() {
         super.onResume()
-        if (::prefs.isInitialized) bindCloud()
+        bindCloud()
+        refreshLocalPath()
     }
 
     // ---------------- 本地 ----------------
@@ -77,9 +79,14 @@ class BackupActivity : XxSettingActivity() {
             // 开关变化后重排下一次（关掉时会自动取消任务，见 BackupScheduler.nextDueTime）
             BackupScheduler.setup(this)
         }
-        // 原版只展示固定目录；本工程允许用户用 SAF 指定公共目录（如 Documents/一点记/数据备份），
-        // 这样卸载不丢备份、也能与原版备份放在同一处（transfer.md #10）。
         binding.tvLocalPath.setOnClickListener { showLocalPathDialog() }
+    }
+
+    private fun refreshLocalPath() {
+        lifecycleScope.launch {
+            val path = withContext(Dispatchers.IO) { LocalBackupStore.displayPath(this@BackupActivity) }
+            binding.tvLocalPath.setSubTitle(path)
+        }
     }
 
     /** 备份目录说明 + 「选择目录 / 恢复默认」两个动作（SAF 选目录）。 */
@@ -89,6 +96,7 @@ class BackupActivity : XxSettingActivity() {
             if (LocalBackupStore.usesSaf(this@BackupActivity)) {
                 add(LedgerAction(getString(R.string.backup_local_reset), R.drawable.ot_cycle) {
                     LocalBackupStore.clearSafDir(this@BackupActivity)
+                    refreshLocalPath()
                 })
             }
         }
@@ -131,23 +139,11 @@ class BackupActivity : XxSettingActivity() {
      */
     private fun bindCloud() {
         val config = WebDavConfig.load(this)
-        val configured = WebDavBackupStore.isConfigured(this)
-        binding.layoutAccountLogin.visibility = if (configured) View.VISIBLE else View.GONE
-        binding.layoutAccountEmpty.visibility = if (configured) View.GONE else View.VISIBLE
-        if (configured) {
-            binding.tvAccount.text = config.username
-            // 所有 WebDAV 账号统一使用一点记云同步图标。
-            val iconRes = R.drawable.ot_cloud
-            val icon = androidx.core.content.ContextCompat.getDrawable(this, iconRes)
-            icon?.setBounds(0, 0, icon.minimumWidth, icon.minimumHeight)
-            binding.tvAccount.setCompoundDrawables(icon, null, null, null)
-        }
-
+        binding.layoutAccount.setSubTitle(
+            if (config.isConfigured) config.username else getString(R.string.backup_login_empty)
+        )
         binding.layoutAccount.setOnClickListener {
-            if (configured) showLogoutDialog(config) else WebDavSettingActivity.start(this, false)
-        }
-        binding.layoutAccountEmpty.setOnClickListener {
-            WebDavSettingActivity.start(this, false)
+            if (config.isConfigured) showLogoutDialog(config) else WebDavSettingActivity.start(this, false)
         }
 
         binding.switchWebAuto.setCheckedWithoutAnim(prefs.autoBackupWeb)
@@ -216,18 +212,18 @@ class BackupActivity : XxSettingActivity() {
     // ---------------- 设置项 ----------------
 
     private fun bindSettings() {
-        binding.tvHour.setText(getString(R.string.setting_backup_time_value, prefs.backupHour))
+        binding.tvHour.setSubTitle(getString(R.string.setting_backup_time_value, prefs.backupHour))
         binding.tvHour.setOnClickListener {
             val values = resources.getStringArray(R.array.setting_backup_hour)
             TransferUi.listPick(this, values.toList()) { which ->
                 prefs.backupHour = values[which].toIntOrNull() ?: 12
-                binding.tvHour.setText(getString(R.string.setting_backup_time_value, prefs.backupHour))
+                binding.tvHour.setSubTitle(getString(R.string.setting_backup_time_value, prefs.backupHour))
                 // 间隔变了要按新间隔重排（原版 BackupService 每次触发时读设置项比较）
                 BackupScheduler.setup(this)
             }
         }
 
-        binding.tvDevice.setText(prefs.deviceName)
+        binding.tvDevice.setSubTitle(prefs.deviceName)
         binding.tvDevice.setOnClickListener { editDeviceName() }
 
         updateManageText()
@@ -249,8 +245,8 @@ class BackupActivity : XxSettingActivity() {
     }
 
     private fun updateManageText() {
-        binding.ckbData.setText(
-            if (prefs.autoManageBackups) "保留" + prefs.backupMaxCount + "份" else "关闭"
+        binding.ckbData.setSubTitle(
+            if (prefs.autoManageBackups) "保留 ${prefs.backupMaxCount} 份" else "关闭"
         )
         binding.tvCloseManageTip.visibility = if (prefs.autoManageBackups) View.GONE else View.VISIBLE
     }
@@ -259,7 +255,7 @@ class BackupActivity : XxSettingActivity() {
         inputLedgerText(getText(R.string.setting_backup_device_name), prefs.deviceName,
             getText(R.string.setting_backup_device_name_hint), maxLength = 16) {
             prefs.deviceName = TransferPrefs.sanitize(it)
-            binding.tvDevice.setText(prefs.deviceName)
+            binding.tvDevice.setSubTitle(prefs.deviceName)
         }
     }
 

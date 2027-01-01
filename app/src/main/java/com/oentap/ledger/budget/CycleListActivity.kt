@@ -194,7 +194,8 @@ class CycleListActivity : GlassViewActivity() {
             val accountFiltered = if (accountId > 0L) {
                 all.filter { cycle ->
                     CycleSchedule.isInstallment(cycle) &&
-                        (CycleDetailModel.from(cycle.data)?.accountId ?: cycle.accountId) == accountId
+                        (CycleDetailModel.from(cycle.data)?.accountId?.takeIf { it > 0L }
+                            ?: cycle.accountId) == accountId
                 }
             } else {
                 all

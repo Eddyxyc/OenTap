@@ -131,6 +131,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun autoDao(): AutoDao
 
     companion object {
+        // 原位打开现有数据库，让 SQLite 同时接管尚未合并的 WAL。
         private const val DB_NAME = "xxjz.db"
 
         /** v2 -> v3：新增「类别 → 上次账户/角色」映射表。 */
@@ -230,6 +231,7 @@ abstract class AppDatabase : RoomDatabase() {
         @Volatile
         private var instance: AppDatabase? = null
 
+        // 缺少迁移路径时由启动页提示重试，保留原有表和记录。
         fun get(context: Context): AppDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -238,11 +240,7 @@ abstract class AppDatabase : RoomDatabase() {
                     DB_NAME
                 ).addMigrations(
                     MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7
-                )
-            // v1 的 schema 已不可考（早期开发版），只对它保留破坏性升级；
-            // v2 -> v3 是新增 type_map，走真实迁移，不丢用户数据。
-            .fallbackToDestructiveMigrationFrom(1)
-            .build().also { instance = it }
+                ).build().also { instance = it }
             }
         }
     }

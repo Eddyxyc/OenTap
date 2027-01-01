@@ -72,31 +72,41 @@ internal class ObjectBoxReader(private val input: ByteBuffer) {
                 continue
             }
             val keySize = db.u16(node + 6)
-            if (keySize == 12) {
+            val keyStart = node + 8
+            // 关系键是 12 字节且首字节 0x08；对象 id > UInt32.MAX 的记录键也是 12 字节
+            // （4 字节 type + 8 字节大端 id，首字节 0x18），不能一律当关系跳过。
+            if (keySize == 12 && (db.get(keyStart).toInt() and 0xff) == 0x08) {
                 require(offset + 8 + 12 <= pageSize)
-                readRelation(node + 8)
+                readRelation(keyStart)
                 continue
             }
-            if (keySize != 8) continue // ordinary indexes have longer keys
-            require(offset + 16 <= pageSize)
-            val type = Integer.reverseBytes(db.getInt(node + 8))
-            val id = Integer.reverseBytes(db.getInt(node + 12)).toLong() and 0xffffffffL
+            if (keySize != 8 && keySize != 12) continue // ordinary indexes have longer keys
+            val dataStart = keyStart + keySize
+            require(offset + 8 + keySize <= pageSize)
+            val type = Integer.reverseBytes(db.getInt(keyStart))
+            val id = if (keySize == 12) {
+                java.lang.Long.reverseBytes(db.getLong(keyStart + 4))
+            } else {
+                Integer.reverseBytes(db.getInt(keyStart + 4)).toLong() and 0xffffffffL
+            }
             if (id == 0L) continue
             val schema = if (type == 0) null else {
-                if ((type and 0xffff0003.toInt()) != 0x18000000) continue
+                // 64 位 id 对象键的 type 低位置 1（如 0x18000055），不能按 8 字节键的
+                // 0xffff0003 掩码过滤；允许低 2 位为 0/1，schema 下标右移两位即可。
+                if ((type and 0xffff0002.toInt()) != 0x18000000) continue
                 schemas[(type and 0xffff) / 4] ?: continue
             }
             require(valueSize in 4..4 * 1024 * 1024)
             val pos = if (nodeFlags == 1) {
-                require(offset + 16 + word <= pageSize)
-                val overflow = pageOffset(db.word(node + 16))
+                require(offset + 8 + keySize + word <= pageSize)
+                val overflow = pageOffset(db.word(dataStart))
                 require(db.u16(overflow + word + 2) == 4)
                 val count = db.getInt(overflow + word + 4)
                 require(count in 1..db.limit() / pageSize && valueSize <= count * pageSize - header)
                 overflow + header
             } else {
-                require(nodeFlags == 0 && offset + 16 + valueSize <= pageSize)
-                node + 16
+                require(nodeFlags == 0 && offset + 8 + keySize + valueSize <= pageSize)
+                dataStart
             }
             require(pos <= db.limit() - valueSize)
             val slice = db.duplicate()

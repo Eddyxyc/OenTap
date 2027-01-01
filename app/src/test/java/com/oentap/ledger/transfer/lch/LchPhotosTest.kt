@@ -62,5 +62,51 @@ class LchPhotosTest {
             0
         )
         assertEquals(setOf("icon_a.png", "icon_b.jpg"), preview.localPhotoNames.toSet())
+        assertEquals(setOf("icon_a.png"), preview.imageNeeds.accounts)
+        assertEquals(setOf("icon_b.jpg"), preview.imageNeeds.categories)
+        assertTrue(preview.imageNeeds.bills.isEmpty())
+        assertTrue(preview.photoReferences.isEmpty())
+        assertEquals(0, preview.photoDetailCount)
+    }
+
+    @Test fun builtInIconsPlaceholdersAndRemotePhotosNeedNoPicker() {
+        val data = preview(null, "", "[]", "0", "false", "null", """{"s":["null", " "]}""",
+            "https://example.com/receipt.jpg").copy(rows = mapOf(
+            "AccountEntity" to listOf(LchRow(1, mapOf("icon" to "Money"))),
+            "TypeEntity" to listOf(LchRow(2, mapOf("icon" to "iw7c_12"))),
+            "ItemTypeEntity" to listOf(LchRow(3, mapOf("icon" to "ic_type_custom12")))
+        ))
+        assertTrue(data.imageNeeds.names.isEmpty())
+        assertEquals(1, data.remotePhotoCount)
+        assertEquals(1, data.photoDetailCount)
+    }
+
+    @Test fun categoryOnlyCountsDistinctFilenamesFromBothLevels() {
+        val data = preview().copy(rows = mapOf(
+            "TypeEntity" to listOf(LchRow(1, mapOf("icon" to "file:food.png"))),
+            "ItemTypeEntity" to listOf(LchRow(2, mapOf("icon" to "/local/food.png")))
+        ))
+        assertEquals(LchImageNeeds(categories = setOf("food.png")), data.imageNeeds)
+        assertEquals(0, data.photoDetailCount)
+    }
+
+    @Test fun keepsLegacyDeletedAndRecurringPhotosWithoutDoubleCountingSharedFiles() {
+        val legacy = LchRow(1, mapOf("img" to "[]", "photo" to "old.jpg"))
+        val cycle = LchRow(2, mapOf("data" to """{"img":"cycle.jpg"}"""))
+        val data = preview("/path/shared.png", "shared.png").copy(
+            rows = mapOf(
+                "CycleEntity" to listOf(cycle),
+                "TypeEntity" to listOf(LchRow(3, mapOf("icon" to "file:shared.png")))
+            ),
+            deleted = 1,
+            deletedBooks = mapOf(1L to listOf(legacy))
+        )
+        assertEquals(listOf("old.jpg"), data.detailPhotos[1L])
+        assertEquals(listOf("cycle.jpg"), data.cyclePhotos[2L])
+        assertEquals(setOf("shared.png", "old.jpg", "cycle.jpg"), data.imageNeeds.bills)
+        assertEquals(3, data.imageNeeds.names.size)
+        val pending = data.imageNeeds.excluding(setOf("old.jpg", "shared.png"))
+        assertEquals(LchImageNeeds(bills = setOf("cycle.jpg")), pending)
+        assertTrue(pending.excluding(setOf("cycle.jpg")).names.isEmpty())
     }
 }

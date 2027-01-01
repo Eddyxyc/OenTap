@@ -22,6 +22,10 @@ interface AccountDao {
     @Query("SELECT * FROM account WHERE isDelete = 0 ORDER BY \"order\", id")
     suspend fun all(): List<AccountEntity>
 
+    /** 供整库备份使用：软删除账户也必须随备份保存，恢复后才能完整还原。 */
+    @Query("SELECT * FROM account ORDER BY \"order\", id")
+    suspend fun allIncludingDeleted(): List<AccountEntity>
+
     // 旧版 XLS 的 order 是建户时间，明细的 lastUpdateTime 与批次 time 相同。
     @Query("""
         SELECT a.* FROM account a

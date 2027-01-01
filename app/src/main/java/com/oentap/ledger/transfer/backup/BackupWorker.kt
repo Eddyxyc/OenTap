@@ -81,8 +81,13 @@ object BackupScheduler {
             return
         }
         val delay = (due - System.currentTimeMillis()).coerceAtLeast(0L)
+        // 只开本地自动备份时不应要求联网；WebDAV 自动备份开启时才需要网络。
+        val needsNetwork = app.let { ctx ->
+            val prefs = TransferPrefs.get(ctx)
+            prefs.autoBackupWeb && WebDavBackupStore.isConfigured(ctx)
+        }
         val constraints = Constraints.Builder()
-            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .setRequiredNetworkType(if (needsNetwork) NetworkType.CONNECTED else NetworkType.NOT_REQUIRED)
             .build()
         val request = OneTimeWorkRequestBuilder<BackupWorker>()
             .setConstraints(constraints)

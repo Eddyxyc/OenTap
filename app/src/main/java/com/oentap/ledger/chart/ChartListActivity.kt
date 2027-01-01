@@ -229,17 +229,7 @@ class ChartListActivity : BaseActivity() {
 
     /** 原版 ChartListActivity.showTypePicker：左上角标题弹出的类型选择器。 */
     private fun showTypePicker() {
-        // 原版 ChartListViewModel.getChartPickerDialogType：按入口 from 决定能切哪些类型
-        // （4=收支差下钻→结余栏已无；2=逐月支出→仅支出；3=逐月收入→仅收入；其余含 5 均显示全部）
-        val pickerType = when (from) {
-            4 -> 3
-            2 -> 1
-            3 -> 2
-            else -> 0
-        }
-        ChartTypePickerSheet(this, chartType, pickerType).apply {
-            onSelected = { applyChartType(it) }
-        }.show()
+        showChartTypePicker(chartType, from, ::applyChartType)
     }
 
     /**

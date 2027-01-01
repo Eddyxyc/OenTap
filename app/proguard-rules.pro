@@ -15,6 +15,10 @@
 -keep class com.oentap.ledger.** extends androidx.work.ListenableWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
+# WorkManager also reconstructs its input merger from the persisted class name.
+-keep class androidx.work.** extends androidx.work.InputMerger {
+    public <init>();
+}
 
 # Gson uses these field names in backups, filters, templates and saved preferences.
 -keepattributes Signature,InnerClasses,EnclosingMethod,*Annotation*
@@ -22,6 +26,8 @@
 -keep class * extends com.google.gson.reflect.TypeToken
 -keep class com.oentap.ledger.data.entity.** { <fields>; <init>(...); }
 -keep class com.oentap.ledger.transfer.backup.BackupSnapshot { <fields>; <init>(...); }
+-keep class com.oentap.ledger.transfer.backup.BackupPreference { <fields>; <init>(...); }
+-keep class com.oentap.ledger.transfer.backup.BackupPreferenceEntry { <fields>; <init>(...); }
 -keep class com.oentap.ledger.transfer.export.ExportConfig { <fields>; <init>(...); }
 -keep class com.oentap.ledger.transfer.import.ImportBatch { <fields>; <init>(...); }
 -keep class com.oentap.ledger.auto.data.AutoSourceConfig { <fields>; <init>(...); }
