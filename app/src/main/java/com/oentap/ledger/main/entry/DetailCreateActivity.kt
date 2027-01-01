@@ -483,10 +483,7 @@ class DetailCreateActivity : BaseActivity(), OnKbConfirmListener, OnKbTextChange
             1 -> tab.isPre = model.isPre
             2 -> {
                 tab.handlingFee = model.handlingFee
-                // 原版取模板的 outIncludeHandlingFee（TemplateEntity.java:32），
-                // 但本工程 SchemeModel 未持久化该字段（scheme/SchemeStore.kt:49 只有 handlingFee），
-                // 模板里恒为默认值 true，故保持 true（改动受限，已在报告中说明）。
-                tab.handlingFeeOutInclude = true
+                tab.handlingFeeOutInclude = model.outIncludeHandlingFee
             }
             3 -> tab.interest = model.interest
         }

@@ -245,10 +245,10 @@ class LchImportActivity : GlassPage() {
             }
             if (data != null) {
                 item {
-                    SmallTitle("${data.books.size} 个账本 · ${data.count} 笔明细")
+                    SmallTitle("${data.sourceBookIds.size} 个账本 · ${data.count} 笔明细")
                     Card(group) {
-                        for ((id, rows) in data.books) {
-                            BookRow(data.name(id), rows)
+                        for (id in data.sourceBookIds) {
+                            BookRow(data.name(id), data.books[id].orEmpty())
                         }
                     }
                     if (data.deleted > 0) {
@@ -263,7 +263,7 @@ class LchImportActivity : GlassPage() {
                     }
                 }
                 item {
-                    Text("优先复用空的默认账本和默认现金账户，其余账本按原账本新增，已有账本会保留。短信、预算和周期规则需另行迁移。",
+                    Text("优先复用空的默认账本和默认现金账户，其余账本按原账本新增，已有账本会保留。会同时迁移周期记账、模板、预算、标签/商家分组和自动记账规则。",
                         group.padding(horizontal = 8.dp), color = colors.onSurfaceVariantSummary,
                         fontSize = 14.sp, lineHeight = 20.sp)
                 }

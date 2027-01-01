@@ -34,7 +34,13 @@ data class CycleDetailModel(
     var remark: String? = null,
     var memberIds: List<Long>? = null,
     var tagIds: List<Long>? = null,
-    var memberAmount: String? = null
+    var memberAmount: String? = null,
+    /** 转账手续费（原版 CycleDetailModel.f1706n）。 */
+    var handlingFee: Double = 0.0,
+    /** 手续费是否包含在转出金额里（原版 CycleDetailModel.f1707o）。 */
+    var outIncludeHandlingFee: Boolean = true,
+    /** 借贷利息（原版 CycleDetailModel.f1710r）。 */
+    var interest: Double = 0.0
 ) {
 
     fun toJson(): String = gson.toJson(this)
@@ -74,7 +80,11 @@ data class CycleDetailModel(
         fun from(json: String?): CycleDetailModel? {
             if (json.isNullOrBlank()) return null
             return try {
-                gson.fromJson(json, CycleDetailModel::class.java)
+                gson.fromJson(json, CycleDetailModel::class.java)?.also {
+                    if (!json.contains("\"outIncludeHandlingFee\"")) {
+                        it.outIncludeHandlingFee = true
+                    }
+                }
             } catch (e: Exception) {
                 null
             }
@@ -104,7 +114,10 @@ data class CycleDetailModel(
             remark = detail.remark,
             memberIds = detail.memberIds,
             tagIds = detail.tagIds,
-            memberAmount = detail.memberAmount
+            memberAmount = detail.memberAmount,
+            handlingFee = 0.0,
+            outIncludeHandlingFee = true,
+            interest = 0.0
         )
     }
 }

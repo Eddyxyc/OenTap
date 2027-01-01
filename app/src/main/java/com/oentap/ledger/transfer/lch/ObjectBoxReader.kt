@@ -19,6 +19,7 @@ internal class ObjectBoxReader(private val input: ByteBuffer) {
     private val schemas = mutableMapOf<Int, Schema>()
     private val visited = mutableSetOf<Int>()
     private val rows = mutableMapOf<String, MutableList<LchRow>>()
+    private val relations = mutableMapOf<Int, MutableMap<Long, MutableSet<Long>>>()
     private var recordCount = 0
     private var textBytes = 0L
 
@@ -34,6 +35,7 @@ internal class ObjectBoxReader(private val input: ByteBuffer) {
         }.maxBy { db.word(it + txOffset) }
         val root = db.word(meta + rootOffset)
         walk(root, 0)
+        mergeRelations()
         val detail = schemas.values.single { it.name == "DetailEntity" }
         val names = detail.fields.values.map { it.name }
         require(names.containsAll(listOf("time", "amount", "detailType")))
@@ -69,7 +71,13 @@ internal class ObjectBoxReader(private val input: ByteBuffer) {
                 walk(child, depth + 1)
                 continue
             }
-            if (db.u16(node + 6) != 8) continue // index entries have longer keys
+            val keySize = db.u16(node + 6)
+            if (keySize == 12) {
+                require(offset + 8 + 12 <= pageSize)
+                readRelation(node + 8)
+                continue
+            }
+            if (keySize != 8) continue // ordinary indexes have longer keys
             require(offset + 16 <= pageSize)
             val type = Integer.reverseBytes(db.getInt(node + 8))
             val id = Integer.reverseBytes(db.getInt(node + 12)).toLong() and 0xffffffffL
@@ -105,6 +113,36 @@ internal class ObjectBoxReader(private val input: ByteBuffer) {
             }
         }
     }
+
+    private fun readRelation(key: Int) {
+        if ((db.get(key).toInt() and 0xff) != 0x08) return
+        val descriptor = db.get(key + 3).toInt() and 0xff
+        if ((descriptor and 3) != 0) return // direction 2 is the reverse index
+        val relationId = descriptor ushr 2
+        val source = db.u32be(key + 4)
+        val target = db.u32be(key + 8)
+        if (source <= 0 || target <= 0) return
+        relations.getOrPut(relationId) { mutableMapOf() }
+            .getOrPut(source) { linkedSetOf() }
+            .add(target)
+    }
+
+    private fun mergeRelations() {
+        for ((relationId, bySource) in relations) {
+            val field = RELATION_FIELDS[relationId] ?: continue
+            val table = rows[field.first] ?: continue
+            for (row in table) {
+                val targets = bySource[row.id] ?: continue
+                row.addIds(field.second, targets)
+            }
+        }
+    }
+
+    private fun ByteBuffer.u32be(offset: Int): Long =
+        ((get(offset).toLong() and 0xff) shl 24) or
+            ((get(offset + 1).toLong() and 0xff) shl 16) or
+            ((get(offset + 2).toLong() and 0xff) shl 8) or
+            (get(offset + 3).toLong() and 0xff)
 
     private inner class Table(val b: ByteBuffer) {
         private val root = b.getInt(0)
@@ -179,12 +217,33 @@ internal class ObjectBoxReader(private val input: ByteBuffer) {
 
     companion object {
         private const val MAGIC = -1091583778 // 0xBEEFC0DE
-        private val SUPPORTED = setOf("AccountBookEntity", "AccountEntity", "TypeEntity", "ItemTypeEntity",
-            "DetailEntity", "ShopEntity", "MemberEntity", "TagEntity")
+        private val SUPPORTED = setOf(
+            "AccountBookEntity", "AccountEntity", "TypeEntity", "ItemTypeEntity",
+            "DetailEntity", "ShopEntity", "ShopGroupEntity", "MemberEntity",
+            "TagEntity", "TagGroupEntity", "CycleEntity", "TemplateEntity",
+            "BudgetItemEntity", "BudgetGroupEntity", "AutoTypeMapEntity",
+            "AutoAccountMapEntity", "AutoBookMapEntity", "AutoMemberMapEntity",
+            "AutoRemarkMapEntity", "AutoShopMapEntity", "AutoTagMapEntity",
+            "ItemTypeAccountMapEntity", "ItemTypeMemberMapEntity",
+            "ItemTypeShopMapEntity", "ImportTypeMapEntity", "DetailLinkEntity",
+            "LocationEntity"
+        )
+        private val RELATION_FIELDS = mapOf(
+            1 to ("DetailEntity" to "memberIds"),
+            4 to ("ItemTypeMemberMapEntity" to "memberIds"),
+            5 to ("DetailEntity" to "tagIds"),
+            10 to ("TemplateEntity" to "memberIds"),
+            11 to ("TemplateEntity" to "tagIds"),
+            13 to ("AutoTagMapEntity" to "tagIds"),
+            14 to ("AutoMemberMapEntity" to "memberIds"),
+            15 to ("TagGroupEntity" to "tagIds")
+        )
     }
 }
 
-internal class LchRow(val id: Long, private val values: Map<String, Any>) {
+internal class LchRow(val id: Long, values: Map<String, Any>) {
+    private val values = values.toMutableMap()
+
     fun text(key: String) = (values[key] as? String)?.takeIf { it.isNotBlank() }
     fun long(key: String) = (values[key] as? Number)?.toLong() ?: 0L
     fun intOrNull(key: String) = (values[key] as? Number)?.toInt()
@@ -195,7 +254,23 @@ internal class LchRow(val id: Long, private val values: Map<String, Any>) {
         require(value.isFinite())
         return value
     }
-    fun ids(key: String): List<Long> = text(key)?.trim('[', ']')?.split(',')
-        ?.mapNotNull { it.trim().toLongOrNull() }?.distinct().orEmpty()
+    fun ids(key: String): List<Long> = when (val value = values[key]) {
+        is Collection<*> -> value.mapNotNull { item ->
+            (item as? Number)?.toLong() ?: item?.toString()?.trim()?.toLongOrNull()
+        }
+        is Array<*> -> value.mapNotNull { item ->
+            (item as? Number)?.toLong() ?: item?.toString()?.trim()?.toLongOrNull()
+        }
+        is LongArray -> value.toList()
+        is IntArray -> value.map { it.toLong() }
+        is String -> parseLchIds(value)
+        else -> emptyList()
+    }.filter { it > 0 }.distinct()
+
+    fun addIds(key: String, extra: Collection<Long>) {
+        val merged = (ids(key) + extra).filter { it > 0 }.distinct()
+        if (merged.isNotEmpty()) values[key] = merged
+    }
+
     val book get() = long("accountBookId").takeIf { it > 0 } ?: long("bookId")
 }

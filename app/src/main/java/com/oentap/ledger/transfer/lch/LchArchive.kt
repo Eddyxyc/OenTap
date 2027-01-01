@@ -18,9 +18,31 @@ internal data class LchPreview(
 ) {
     val count = books.values.sumOf { it.size }
     private val bookNames = rows["AccountBookEntity"].orEmpty().associate { it.id to it.text("name") }
+    val sourceBookIds: List<Long> by lazy {
+        val deleted = rows["AccountBookEntity"].orEmpty()
+            .filter { it.flag("isDelete") }
+            .mapTo(mutableSetOf()) { it.id }
+        val declared = rows["AccountBookEntity"].orEmpty()
+            .filterNot { it.flag("isDelete") }
+            .sortedWith(compareBy<LchRow> { it.long("order") }.thenBy { it.id })
+            .map { it.id }
+        val referenced = rows.values.asSequence()
+            .flatten()
+            .flatMap { row ->
+                sequenceOf(row.book) + row.ids("books").asSequence()
+            }
+            .filter { it > 0 }
+            .toList()
+        (declared + books.keys + referenced)
+            .filter { it > 0 && it !in deleted }
+            .distinct()
+    }
     val photoReferences by lazy {
-        books.values.asSequence().flatten()
+        val detailReferences = books.values.asSequence().flatten()
             .flatMap { LchPhotos.parse(it.text("img")).asSequence() }
+        val cycleReferences = rows["CycleEntity"].orEmpty().asSequence()
+            .flatMap { LchPhotos.parse(LchCycleDataConverter.image(it.text("data"))).asSequence() }
+        (detailReferences + cycleReferences)
             .distinct()
             .toList()
     }
@@ -82,10 +104,13 @@ internal object LchArchive {
                 val deletedBooks = rows["AccountBookEntity"].orEmpty().filter { it.flag("isDelete") }.map { it.id }.toSet()
                 val all = rows["DetailEntity"].orEmpty()
                 val live = all.filterNot { it.flag("isDelete") || it.book in deletedBooks }
-                if (live.isEmpty()) throw ImportProblem("备份中没有可导入的账单。")
                 if (live.any { it.long("time") <= 0 || it.int("detailType") !in 0..4 || !it.amount("amount").isFinite() }) {
                     throw ImportProblem("备份包含无法识别的日期、金额或收支类型。")
                 }
+                val hasOther = rows.filterKeys { it != "DetailEntity" }.values.any { list ->
+                    list.any { !it.flag("isDelete") }
+                }
+                if (live.isEmpty() && !hasOther) throw ImportProblem("备份中没有可导入的账单。")
                 LchPreview(fingerprint, rows - "DetailEntity", live.groupBy { it.book }, all.size - live.size)
             } finally {
                 bytes.fill(0)

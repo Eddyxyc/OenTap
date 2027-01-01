@@ -2,6 +2,7 @@ package com.oentap.ledger.scheme
 
 import android.content.Context
 import com.google.gson.Gson
+import com.google.gson.JsonParser
 import com.google.gson.reflect.TypeToken
 import com.oentap.ledger.R
 import com.oentap.ledger.core.Settings
@@ -47,6 +48,8 @@ data class SchemeModel(
     var currencyAmount: Double = 0.0,
     var preferentialAmount: Double = 0.0,
     var handlingFee: Double = 0.0,
+    /** 手续费是否包含在转出金额里（原版 TemplateEntity.outIncludeHandlingFee）。 */
+    var outIncludeHandlingFee: Boolean = true,
     var interest: Double = 0.0,
     var remark: String = "",
     var shopId: Long = 0,
@@ -163,6 +166,19 @@ object SchemeStore {
     suspend fun delete(context: Context, id: Long) {
         mutex.withLock {
             write(context, read(context).filterNot { it.id == id })
+        }
+    }
+
+    /** 导入备份时追加模板，保留现有模板并分配新的本地 id。 */
+    internal suspend fun importModels(db: AppDatabase, models: List<SchemeModel>) {
+        if (models.isEmpty()) return
+        mutex.withLock {
+            val rows = read(db).toMutableList()
+            var nextId = (rows.maxOfOrNull { it.id } ?: 0L) + 1L
+            for (model in models) {
+                rows.add(model.copy(id = nextId++))
+            }
+            write(db, rows)
         }
     }
 
@@ -300,16 +316,34 @@ object SchemeStore {
     // ---- JSON 存取 ----
 
     private suspend fun read(context: Context): List<SchemeModel> {
-        val raw = AppDatabase.get(context).appConfigDao().get(KEY_SCHEME_LIST) ?: return emptyList()
+        return read(AppDatabase.get(context))
+    }
+
+    private suspend fun read(db: AppDatabase): List<SchemeModel> {
+        val raw = db.appConfigDao().get(KEY_SCHEME_LIST) ?: return emptyList()
         return try {
-            gson.fromJson<List<SchemeModel>?>(raw, listType) ?: emptyList()
+            val rows = gson.fromJson<List<SchemeModel>?>(raw, listType) ?: return emptyList()
+            val tree = runCatching { JsonParser.parseString(raw).asJsonArray }.getOrNull()
+            rows.mapIndexed { index, row ->
+                val objectTree = tree?.takeIf { index < it.size() }?.get(index)
+                    ?.takeIf { it.isJsonObject }?.asJsonObject
+                if (objectTree != null && !objectTree.has("outIncludeHandlingFee")) {
+                    row.copy(outIncludeHandlingFee = true)
+                } else {
+                    row
+                }
+            }
         } catch (e: Exception) {
             emptyList()
         }
     }
 
     private suspend fun write(context: Context, rows: List<SchemeModel>) {
-        AppDatabase.get(context).appConfigDao().put(
+        write(AppDatabase.get(context), rows)
+    }
+
+    private suspend fun write(db: AppDatabase, rows: List<SchemeModel>) {
+        db.appConfigDao().put(
             AppConfigEntity(key = KEY_SCHEME_LIST, value = gson.toJson(rows, listType))
         )
     }
