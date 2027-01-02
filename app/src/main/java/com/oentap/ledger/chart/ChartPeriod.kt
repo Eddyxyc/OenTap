@@ -105,6 +105,16 @@ data class ChartPeriod(
         const val TYPE_YEAR = 1
         const val TYPE_CUSTOM = 2
 
+        /** 包含指定时刻的账单月（原版 q2.d.n/k 的当前周期口径；日 < 起始日时取上一个账单月）。 */
+        fun containing(time: Long, startDay: Int): ChartPeriod {
+            val (y, m) = DateUtils.billingMonthOf(time, startDay)
+            return ofMonth(y, m, startDay)
+        }
+
+        /** 包含指定时刻的账单年（原版 q2.d.w/u 的当前周期口径）。 */
+        fun containingYear(time: Long, startDay: Int): ChartPeriod =
+            ofYear(DateUtils.billingYearOf(time, startDay), startDay)
+
         private const val MAX_TREND_MONTHS = 24
 
         private const val DAY_MILLIS = 24L * 60 * 60 * 1000

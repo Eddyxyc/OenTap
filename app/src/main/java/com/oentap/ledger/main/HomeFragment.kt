@@ -611,8 +611,10 @@ class HomeFragment : XxFragment<MainHomeFragmentBinding>() {
         val db = AppDatabase.get(requireContext())
         val config = loadBook(db, settings)
         val now = Calendar.getInstance()
-        year = now.get(Calendar.YEAR)
-        month = now.get(Calendar.MONTH)
+        // 首页「本月」也按账单月（含今天，遵循每月起始日）。
+        val (billingYear, billingMonth) = DateUtils.billingMonthOf(now.timeInMillis, settings.monthStartDay)
+        year = billingYear
+        month = billingMonth
         val today = DateUtils.dayStart(now.timeInMillis)
         launch { refreshQuickEntry() }
         val recent = db.detailDao().recentForHome(bookId, settings.hideSystemType)
@@ -648,19 +650,11 @@ class HomeFragment : XxFragment<MainHomeFragmentBinding>() {
         // 原版 q2/d.s(date)：本周起始按账本 weekStart（1=周一…7=周日）
         val weekStart = com.oentap.ledger.budget.BudgetPeriod.startOfWeek(now, settings.weekStartDay)
         val weekEnd = weekStart + 7 * DAY_MS
-        val yearStart = Calendar.getInstance().apply {
-            timeInMillis = now
-            set(Calendar.MONTH, 0)
-            set(Calendar.DAY_OF_MONTH, 1)
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-        val yearEnd = Calendar.getInstance().apply {
-            timeInMillis = yearStart
-            add(Calendar.YEAR, 1)
-        }.timeInMillis
+        // 「今年」= 包含今天的账单年（起始日 > 1 时，1 月起始日前仍属上一年）。
+        val startDay = settings.monthStartDay
+        val billingYear = DateUtils.billingYearOf(now, startDay)
+        val yearStart = DateUtils.monthRange(billingYear, 0, startDay).first
+        val yearEnd = DateUtils.monthRange(billingYear, 11, startDay).second
 
         // 三栏共用同一时段的汇总，只查询用户选择的时间范围。
         val cache = mutableMapOf<Pair<Long, Long>, HomeTotals>()

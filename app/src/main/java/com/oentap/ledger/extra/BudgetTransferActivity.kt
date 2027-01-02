@@ -56,9 +56,11 @@ class BudgetTransferActivity : GlassViewActivity() {
         val settings = Settings.get(this)
         bookId = extraBookId(this)
         budgetId = intent.getLongExtra(EXTRA_BUDGET_ID, -1L)
-        val now = Calendar.getInstance()
-        year = now.get(Calendar.YEAR)
-        month = now.get(Calendar.MONTH)
+        val (billingYear, billingMonth) = com.oentap.ledger.core.util.DateUtils.billingMonthOf(
+            System.currentTimeMillis(), settings.monthStartDay
+        )
+        year = billingYear
+        month = billingMonth
         monthStartDay = settings.monthStartDay
         weekStartDay = settings.weekStartDay
 

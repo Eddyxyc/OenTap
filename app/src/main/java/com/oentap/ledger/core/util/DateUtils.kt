@@ -21,6 +21,29 @@ object DateUtils {
         return start to cal.timeInMillis
     }
 
+    /**
+     * 时间点所属的账单月（年 + 0 基月），对应小星 q2.d.o(date, false) / p(date)：
+     * 每月起始日在 2..28 且当天小于起始日时归属上一个账单月；其他情况按日历月。
+     */
+    fun billingMonthOf(time: Long, startDay: Int): Pair<Int, Int> {
+        val cal = Calendar.getInstance().apply { timeInMillis = time }
+        if (startDay in 2..28 && cal.get(Calendar.DAY_OF_MONTH) < startDay) {
+            cal.add(Calendar.MONTH, -1)
+        }
+        return cal.get(Calendar.YEAR) to cal.get(Calendar.MONTH)
+    }
+
+    /** 时间点所属的账单年：起始日 > 1 且处于 1 月起始日前时归上一年（对应 q2.d.w/u）。 */
+    fun billingYearOf(time: Long, startDay: Int): Int {
+        val cal = Calendar.getInstance().apply { timeInMillis = time }
+        if (startDay in 2..28 && cal.get(Calendar.MONTH) == Calendar.JANUARY &&
+            cal.get(Calendar.DAY_OF_MONTH) < startDay
+        ) {
+            cal.add(Calendar.YEAR, -1)
+        }
+        return cal.get(Calendar.YEAR)
+    }
+
     /** 月份标题：2026-10 */
     fun monthTitle(year: Int, month: Int): String = String.format(Locale.getDefault(), "%d-%02d", year, month + 1)
 

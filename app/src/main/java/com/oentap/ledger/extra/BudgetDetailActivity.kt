@@ -67,9 +67,11 @@ class BudgetDetailActivity : BaseActivity() {
     override fun initView(savedInstanceState: Bundle?) {
         budgetId = intent.getLongExtra(EXTRA_BUDGET_ID, -1L)
         bookId = extraBookId(this)
-        val now = Calendar.getInstance()
-        year = now.get(Calendar.YEAR)
-        month = now.get(Calendar.MONTH)
+        val (billingYear, billingMonth) = DateUtils.billingMonthOf(
+            System.currentTimeMillis(), settings.monthStartDay
+        )
+        year = billingYear
+        month = billingMonth
 
         setupToolbar(binding.toolbar)
         com.oentap.ledger.core.util.InsetsUtils.setNavigationBarMargin(

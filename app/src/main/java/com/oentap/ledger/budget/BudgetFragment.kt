@@ -12,6 +12,7 @@ import androidx.recyclerview.widget.SimpleItemAnimator
 import com.oentap.ledger.R
 import com.oentap.ledger.core.Settings
 import com.oentap.ledger.core.base.XxFragment
+import com.oentap.ledger.core.util.DateUtils
 import com.oentap.ledger.data.entity.BudgetItemEntity
 import com.oentap.ledger.databinding.BudgetFragmentBinding
 import kotlinx.coroutines.Job
@@ -50,10 +51,13 @@ class BudgetFragment : XxFragment<BudgetFragmentBinding>() {
         detailType = args?.getInt(ARG_DETAIL_TYPE, 0) ?: 0
         showHideOnly = args?.getBoolean(ARG_SHOW_HIDE, false) ?: false
 
-        val now = Calendar.getInstance()
-        year = now.get(Calendar.YEAR)
-        month = now.get(Calendar.MONTH)
-        bookId = Settings.get(requireContext()).currentBookId
+        val settings = Settings.get(requireContext())
+        val (billingYear, billingMonth) = DateUtils.billingMonthOf(
+            System.currentTimeMillis(), settings.monthStartDay
+        )
+        year = billingYear
+        month = billingMonth
+        bookId = settings.currentBookId
 
         adapter = BudgetListAdapter(detailType, object : BudgetListAdapter.Callbacks {
             override fun onDateTypeChanged(dateType: Int) {

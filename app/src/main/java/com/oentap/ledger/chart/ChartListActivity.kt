@@ -166,9 +166,9 @@ class ChartListActivity : BaseActivity() {
     }
 
     private fun readIntent() {
-        val cal = Calendar.getInstance()
-        year = intent.getIntExtra(EXTRA_YEAR, cal.get(Calendar.YEAR))
-        month = intent.getIntExtra(EXTRA_MONTH, cal.get(Calendar.MONTH))
+        val defaultPeriod = ChartPeriod.containing(System.currentTimeMillis(), settings.monthStartDay)
+        year = intent.getIntExtra(EXTRA_YEAR, defaultPeriod.year)
+        month = intent.getIntExtra(EXTRA_MONTH, defaultPeriod.month)
         day = intent.getLongExtra(EXTRA_DAY, 0L)
         dateType = intent.getIntExtra(EXTRA_DATE_TYPE, ChartPeriod.TYPE_MONTH)
         rangeStart = intent.getLongExtra(EXTRA_START, 0L)
@@ -315,7 +315,7 @@ class ChartListActivity : BaseActivity() {
     /** 当前时间区间（原版 ChartListViewModel 的 startDate/endDate + dateType）。 */
     private fun currentPeriod(): ChartPeriod = when (dateType) {
         ChartPeriod.TYPE_YEAR -> ChartPeriod.ofYear(
-            if (year > 0) year else Calendar.getInstance().get(Calendar.YEAR),
+            if (year > 0) year else DateUtils.billingYearOf(System.currentTimeMillis(), settings.monthStartDay),
             settings.monthStartDay
         )
 

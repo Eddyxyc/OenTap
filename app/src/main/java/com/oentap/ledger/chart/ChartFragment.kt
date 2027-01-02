@@ -72,12 +72,8 @@ class ChartFragment : XxFragment<ChartFragmentBinding>() {
         settings = Settings.get(requireContext())
         bookId = settings.currentBookId
 
-        val now = Calendar.getInstance()
-        period = ChartPeriod.ofMonth(
-            now.get(Calendar.YEAR),
-            now.get(Calendar.MONTH),
-            settings.monthStartDay
-        )
+        // 当前周期 = 包含今天的账单月（每月起始日 > 1 时，今天可能在日历上月开始的账单月里）。
+        period = ChartPeriod.containing(System.currentTimeMillis(), settings.monthStartDay)
 
         setupContentCards()
         setupToolbar()

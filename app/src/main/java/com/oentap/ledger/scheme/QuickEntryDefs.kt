@@ -13,7 +13,9 @@ import com.oentap.ledger.budget.CycleListActivity
 import com.oentap.ledger.bx.BxActivity
 import com.oentap.ledger.bx.PreActivity
 import com.oentap.ledger.chart.ChartListActivity
+import com.oentap.ledger.chart.ChartPeriod
 import com.oentap.ledger.chart.ChartType
+import com.oentap.ledger.core.Settings
 import com.oentap.ledger.detail.DetailListActivity
 import com.oentap.ledger.detail.RecycleActivity
 import com.oentap.ledger.extra.AccountChartActivity
@@ -27,7 +29,6 @@ import com.oentap.ledger.misc.DetailCalendarActivity
 import com.oentap.ledger.setting.SettingActivity
 import com.oentap.ledger.sms.SmsActivity
 import com.oentap.ledger.transfer.TransferEntry
-import java.util.Calendar
 
 /** 一个快捷入口（原版 t3.c 的 id/名称/图标/配色/动作五要素）。 */
 data class QuickEntryDef(
@@ -202,15 +203,21 @@ object QuickEntryDefs {
         }
     }
 
-    /** 报表入口：按原版类型打开当前月份的图表明细（含动态标题与聚合维度）。 */
+    /** 报表入口：按原版类型打开当前账单周期（包含今天，遵循每月起始日）。 */
     private fun openChart(context: Context, type: ChartType) {
-        val calendar = Calendar.getInstance()
+        val startDay = Settings.get(context).monthStartDay
+        val now = System.currentTimeMillis()
+        val period = if (type == ChartType.BALANCE_YEAR) {
+            ChartPeriod.containingYear(now, startDay)
+        } else {
+            ChartPeriod.containing(now, startDay)
+        }
         ChartListActivity.start(
             context,
             type.titleOf(context),
             type.detailType,
-            calendar.get(Calendar.YEAR),
-            calendar.get(Calendar.MONTH),
+            period.year,
+            period.month,
             dimension = type.dimensionFor(context)
         )
     }

@@ -112,9 +112,12 @@ open class DetailListActivity : BaseActivity() {
 
     override fun initView(savedInstanceState: Bundle?) {
         bookId = settings.currentBookId
-        val now = Calendar.getInstance()
-        year = now.get(Calendar.YEAR)
-        month = now.get(Calendar.MONTH)
+        // 默认查看包含今天的账单月（遵循每月起始日，对应原版 q2.d.p/m）。
+        val (billingYear, billingMonth) = DateUtils.billingMonthOf(
+            System.currentTimeMillis(), settings.monthStartDay
+        )
+        year = billingYear
+        month = billingMonth
 
         filterFrom = intent.getIntExtra(EXTRA_FROM, -1)
         crossBook = intent.getBooleanExtra(EXTRA_CROSS_BOOK, false)
@@ -158,13 +161,11 @@ open class DetailListActivity : BaseActivity() {
                 // （q2.d.p/m，按账本 monthStartDay 口径），并预选该明细进入批量模式。
                 val target = db.detailDao().findById(batchDetailId)
                 if (target != null && !target.isDelete) {
-                    val cal = Calendar.getInstance().apply { timeInMillis = target.time }
-                    val startDay = settings.monthStartDay
-                    if (startDay in 2..28 && cal.get(Calendar.DAY_OF_MONTH) < startDay) {
-                        cal.add(Calendar.MONTH, -1)
-                    }
-                    year = cal.get(Calendar.YEAR)
-                    month = cal.get(Calendar.MONTH)
+                    val (targetYear, targetMonth) = DateUtils.billingMonthOf(
+                        target.time, settings.monthStartDay
+                    )
+                    year = targetYear
+                    month = targetMonth
                     pendingBatchDetail = target
                     updateDateTitle()
                 }
