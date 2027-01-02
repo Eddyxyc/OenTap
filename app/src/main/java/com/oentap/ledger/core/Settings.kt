@@ -26,6 +26,13 @@ class Settings private constructor(private val sp: SharedPreferences) {
     val dynamicTheme: Boolean
         get() = sp.getBoolean(KEY_DYNAMIC_THEME, false)
 
+    /** 自定义主题色（ARGB），主题色选择「自定义」时使用并持久化。 */
+    var customAccentColor: Int
+        get() = sp.getInt(KEY_THEME_ACCENT_CUSTOM, 0xFF1661E0.toInt())
+        set(value) {
+            sp.edit().putInt(KEY_THEME_ACCENT_CUSTOM, value or 0xFF000000.toInt()).apply()
+        }
+
     /** null 表示跟随壁纸，保留上次手选色供关闭时恢复。 */
     fun setThemeAccent(preset: String?) {
         val editor = sp.edit().putBoolean(KEY_DYNAMIC_THEME, preset == null)
@@ -681,6 +688,7 @@ class Settings private constructor(private val sp: SharedPreferences) {
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_DYNAMIC_THEME = "dynamic_theme"
         private const val KEY_THEME_ACCENT = "theme_accent"
+    private const val KEY_THEME_ACCENT_CUSTOM = "theme_accent_custom"
                 private const val KEY_AMOUNT_COLOR_RED = "amount_color_red"
         private const val KEY_FONT_FOLLOW_SYSTEM = "font_follow_system"
         private const val KEY_FONT_SCALE = "font_scale"

@@ -23,6 +23,8 @@ abstract class ThemedActivity : AppCompatActivity() {
     }
 
     protected fun applyAccentOverlay() {
+        // 自定义主题色：先把自定义色写进资源覆盖，再应用 OenTapAccent.Custom。
+        ThemeAccent.applyCustomOverrides(this)
         appliedOverlay = ThemeAccent.overlay(this)
         appliedPrimary = ThemeAccent.primary(this)
         appliedContainer = ThemeAccent.primaryContainer(this)

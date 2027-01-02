@@ -41,4 +41,15 @@
         <item name="colorPrimaryContainer">#30541E</item>
         <item name="colorOnPrimaryContainer">#D3F6BB</item>
     </style>
+
+    <color name="oen_custom_accent_primary">#AAC7FF</color>
+    <color name="oen_custom_accent_on_primary">#002E69</color>
+    <color name="oen_custom_accent_primary_container">#1E448C</color>
+    <color name="oen_custom_accent_on_primary_container">#D6E3FF</color>
+    <style name="OenTapAccent.Custom">
+        <item name="colorPrimary">@color/oen_custom_accent_primary</item>
+        <item name="colorOnPrimary">@color/oen_custom_accent_on_primary</item>
+        <item name="colorPrimaryContainer">@color/oen_custom_accent_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/oen_custom_accent_on_primary_container</item>
+    </style>
 </resources>

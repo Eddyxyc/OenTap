@@ -2,13 +2,18 @@ package com.oentap.ledger.setting
 
 import android.content.Intent
 import android.os.Bundle
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -19,12 +24,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -39,6 +53,7 @@ import com.oentap.ledger.core.base.XxSettingActivity
 import com.oentap.ledger.core.widget.WidgetConfig
 import com.oentap.ledger.databinding.SettingThemeActivityBinding
 import com.oentap.ledger.ui.MenuGlyph
+import com.oentap.ledger.ui.PickerConfirm
 import com.oentap.ledger.ui.PickerPanel
 import com.oentap.ledger.ui.ledgerContent
 import com.oentap.ledger.ui.showLedgerPicker
@@ -46,6 +61,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import kotlin.math.roundToInt
 
 /** 主题色与收支金额配色分别保存。 */
 class ThemeSettingActivity : XxSettingActivity() {
@@ -144,10 +160,18 @@ class ThemeSettingActivity : XxSettingActivity() {
                         Text("选择颜色后将关闭动态主题", Modifier.padding(horizontal = 6.dp),
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 14.sp)
                     }
-                    AccentPicker(selected) { preset ->
-                        close()
-                        selectAccent(preset)
-                    }
+                    AccentPicker(
+                        selected = selected,
+                        customColor = ThemeAccent.swatch(this@ThemeSettingActivity, Preset.Custom),
+                        onSelect = { preset ->
+                            close()
+                            selectAccent(preset)
+                        },
+                        onCustom = {
+                            close()
+                            showCustomAccentPicker()
+                        }
+                    )
                 }
             }
         }
@@ -158,8 +182,30 @@ class ThemeSettingActivity : XxSettingActivity() {
         if (current == preset) return
         settings.setThemeAccent(preset?.key)
         selectedAccent = preset
-        if (current == null || preset == null) recreate() else applyAccentOverlay()
+        if (current == null || preset == null || current == Preset.Custom || preset == Preset.Custom) {
+            recreate()
+        } else {
+            applyAccentOverlay()
+        }
         ThemeAccent.notifyChanged()
+    }
+
+    private fun showCustomAccentPicker() {
+        val initial = settings.customAccentColor
+        showLedgerPicker { close ->
+            CustomAccentPanel(initial, onClose = close) { color ->
+                close()
+                selectCustomAccent(color)
+            }
+        }
+    }
+
+    private fun selectCustomAccent(color: Int) {
+        settings.customAccentColor = color
+        settings.setThemeAccent(Preset.Custom.key)
+        selectedAccent = Preset.Custom
+        ThemeAccent.notifyChanged()
+        recreate()
     }
 
     private fun updateFontScaleText() {
@@ -233,11 +279,18 @@ class ThemeSettingActivity : XxSettingActivity() {
 }
 
 @Composable
-private fun AccentPicker(selected: Preset?, onSelect: (Preset) -> Unit) {
+private fun AccentPicker(
+    selected: Preset?,
+    customColor: Int,
+    onSelect: (Preset) -> Unit,
+    onCustom: () -> Unit
+) {
     val colors = MiuixTheme.colorScheme
     val context = LocalContext.current
+    // 「自定义」单独放一行，预设保持两行三列。
+    val presets = Preset.entries.filter { it != Preset.Custom }
     Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        for (row in Preset.entries.chunked(3)) {
+        for (row in presets.chunked(3)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 for (preset in row) {
                     val active = selected == preset
@@ -259,6 +312,128 @@ private fun AccentPicker(selected: Preset?, onSelect: (Preset) -> Unit) {
                     }
                 }
             }
+        }
+        val customActive = selected == Preset.Custom
+        val customShape = RoundedCornerShape(18.dp)
+        Row(
+            Modifier.fillMaxWidth().clip(customShape)
+                .background(if (customActive) colors.primaryContainer else colors.surfaceContainer)
+                .selectable(selected = customActive, role = Role.RadioButton, onClick = onCustom)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                Modifier.size(36.dp).clip(CircleShape).background(
+                    Brush.sweepGradient(
+                        listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red)
+                    )
+                ),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(Modifier.size(13.dp).background(colors.surface, CircleShape))
+            }
+            Column(Modifier.weight(1f)) {
+                Text("自定义", fontSize = 15.sp,
+                    fontWeight = if (customActive) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (customActive) colors.onPrimaryContainer else colors.onSurface)
+                Text("色相、饱和度、明度自己调", fontSize = 12.sp, color = colors.onSurfaceVariantSummary)
+            }
+            Box(Modifier.size(22.dp).clip(CircleShape).background(Color(customColor)))
+            if (customActive) {
+                Icon(painterResource(R.drawable.ot_check), null, Modifier.size(18.dp),
+                    tint = colors.onPrimaryContainer)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomAccentPanel(initialColor: Int, onClose: () -> Unit, onApply: (Int) -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    val hsv = remember(initialColor) {
+        FloatArray(3).also { android.graphics.Color.colorToHSV(initialColor, it) }
+    }
+    var hue by remember(initialColor) { mutableFloatStateOf(hsv[0]) }
+    var saturation by remember(initialColor) { mutableFloatStateOf(hsv[1]) }
+    var value by remember(initialColor) { mutableFloatStateOf(hsv[2]) }
+    val color = android.graphics.Color.HSVToColor(floatArrayOf(hue, saturation, value))
+    val hex = String.format(java.util.Locale.ROOT, "#%06X", color and 0xFFFFFF)
+    PickerPanel("自定义主题色", onClose) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(Color(color)))
+                Column {
+                    Text("预览", fontSize = 13.sp, color = colors.onSurfaceVariantSummary)
+                    Text(hex, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            ColorSlider(
+                label = "色相", value = hue / 360f,
+                onChange = { hue = it * 360f },
+                brush = Brush.horizontalGradient(
+                    listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red)
+                )
+            )
+            ColorSlider(
+                label = "饱和度", value = saturation,
+                onChange = { saturation = it },
+                brush = Brush.horizontalGradient(
+                    listOf(
+                        Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, 0f, value))),
+                        Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, value)))
+                    )
+                )
+            )
+            ColorSlider(
+                label = "明度", value = value,
+                onChange = { value = it },
+                brush = Brush.horizontalGradient(
+                    listOf(
+                        Color.Black,
+                        Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, saturation, 1f)))
+                    )
+                )
+            )
+            PickerConfirm("应用") { onApply(color) }
+        }
+    }
+}
+
+@Composable
+private fun ColorSlider(label: String, value: Float, onChange: (Float) -> Unit, brush: Brush) {
+    val colors = MiuixTheme.colorScheme
+    val currentOnChange by rememberUpdatedState(onChange)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, fontSize = 13.sp)
+            Spacer(Modifier.weight(1f))
+            Text("${(value.coerceIn(0f, 1f) * 100).roundToInt()}%", fontSize = 12.sp,
+                color = colors.onSurfaceVariantSummary)
+        }
+        Canvas(
+            Modifier.fillMaxWidth().height(30.dp)
+                .pointerInput(Unit) {
+                    detectTapGestures { currentOnChange((it.x / size.width.toFloat()).coerceIn(0f, 1f)) }
+                }
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures { change, _ ->
+                        currentOnChange((change.position.x / size.width.toFloat()).coerceIn(0f, 1f))
+                    }
+                }
+        ) {
+            val cy = size.height / 2f
+            val track = 12.dp.toPx()
+            drawRoundRect(
+                brush = brush,
+                topLeft = Offset(0f, cy - track / 2f),
+                size = Size(size.width, track),
+                cornerRadius = CornerRadius(track / 2f)
+            )
+            val r = 9.dp.toPx()
+            val x = value.coerceIn(0f, 1f) * (size.width - 2 * r) + r
+            drawCircle(Color.White, r, Offset(x, cy))
+            drawCircle(Color.Black.copy(alpha = .12f), r, Offset(x, cy), style = Stroke(1.dp.toPx()))
         }
     }
 }

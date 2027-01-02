@@ -57,4 +57,16 @@
         <item name="colorPrimaryContainer">#DCF1C8</item>
         <item name="colorOnPrimaryContainer">#234D10</item>
     </style>
+
+    <!-- 自定义主题色的默认资源；Android 11+ 由 ResourcesLoader 在运行时覆盖。 -->
+    <color name="oen_custom_accent_primary">#1661E0</color>
+    <color name="oen_custom_accent_on_primary">#FFFFFF</color>
+    <color name="oen_custom_accent_primary_container">#DCE5FF</color>
+    <color name="oen_custom_accent_on_primary_container">#0A2C66</color>
+    <style name="OenTapAccent.Custom">
+        <item name="colorPrimary">@color/oen_custom_accent_primary</item>
+        <item name="colorOnPrimary">@color/oen_custom_accent_on_primary</item>
+        <item name="colorPrimaryContainer">@color/oen_custom_accent_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/oen_custom_accent_on_primary_container</item>
+    </style>
 </resources>

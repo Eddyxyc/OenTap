@@ -487,6 +487,7 @@ class ChartListActivity : BaseActivity() {
         headerBinding.cardNormal.visibility = View.VISIBLE
         headerBinding.balanceChart.visibility = View.GONE
         headerBinding.layoutNormal.visibility = View.VISIBLE
+        headerBinding.layoutBalanceDay.visibility = View.GONE
     }
 
     /** 钻取到明细列表（原版 ChartDetailListActivity）。 */
@@ -694,6 +695,7 @@ class ChartListActivity : BaseActivity() {
         headerBinding.balanceOverview.visibility = View.GONE
         headerBinding.cardNormal.visibility = View.VISIBLE
         headerBinding.layoutNormal.visibility = View.VISIBLE
+        headerBinding.layoutBalanceDay.visibility = View.GONE
         headerBinding.tvText.text = money(sum)
         headerBinding.tvText.setTextColor(
             DetailFormat.amountColor(this, detailType, DetailEntity.BX_NONE, false)
@@ -894,6 +896,7 @@ class ChartListActivity : BaseActivity() {
         headerBinding.cardNormal.visibility = View.GONE
         headerBinding.layoutNormal.visibility = View.GONE
         headerBinding.balanceChart.visibility = View.GONE
+        headerBinding.layoutBalanceDay.visibility = View.VISIBLE
         headerBinding.balanceOverview.ledgerContent {
             // 读取 Compose 状态：切换「结余 / 收支」后只重组总览卡，不重新查库。
             val showFlow = balanceLineSi
@@ -1207,6 +1210,7 @@ class ChartListActivity : BaseActivity() {
         headerBinding.balanceOverview.visibility = View.GONE
         headerBinding.cardNormal.visibility = View.GONE
         headerBinding.balanceChart.visibility = View.GONE
+        headerBinding.layoutBalanceDay.visibility = View.GONE
         val type = if (detailType == ChartFragment.TYPE_ALL) null else detailType
         // 聚合维度跟随进入本页时报表首页选中的 tab（原版 ChartListViewModel.getType()）
         val slices = aggregator.slices(details, type, ringDimension)

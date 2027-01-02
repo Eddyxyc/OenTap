@@ -14,7 +14,7 @@
                 android:progressDrawable="@drawable/chart_progress" android:max="10000" />
         </LinearLayout>
         <LinearLayout android:gravity="end" android:orientation="vertical" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="10.0dip">
-            <com.oentap.ledger.widget.AmountTextView android:id="@+id/tv_amount" android:gravity="end" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxWidth="140.0dip" android:maxLines="1" android:textSize="16.0sp" app:autoSizeMaxTextSize="16.0sp" app:autoSizeMinTextSize="12.0sp" app:autoSizeTextType="uniform" style="@style/Text.Amount" />
+            <com.oentap.ledger.widget.AmountTextView android:id="@+id/tv_amount" android:gravity="end" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxWidth="148.0dip" android:maxLines="1" android:textSize="18.0sp" android:textStyle="bold" app:autoSizeMaxTextSize="18.0sp" app:autoSizeMinTextSize="12.0sp" app:autoSizeTextType="uniform" style="@style/Text.Amount" />
             <TextView android:gravity="end" android:id="@+id/tv_percent" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2.0dp" android:minWidth="56.0dip" style="@style/Text.Small.SingleLine" />
         </LinearLayout>
     </LinearLayout>
