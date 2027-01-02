@@ -54,6 +54,10 @@ class ChartFragment : XxFragment<ChartFragmentBinding>() {
 
     /** 报表时间维度：月账单 / 年账单 / 自定义区间（原版 ChartViewModel.dateType）。 */
     private var period by mutableStateOf(ChartPeriod(ChartPeriod.TYPE_MONTH, 0L, 0L))
+    /** 当前账期是否自动跟随「包含今天的账单周期」；用户手动切过账期后为 false。 */
+    private var periodAutoCurrent = true
+    /** 上次加载时的每月起始日，设置变更后回到报表页需要切到新的当前账单周期。 */
+    private var appliedMonthStartDay = -1
     private var bookId: Long = 0L
     private var books by mutableStateOf<List<AccountBookEntity>>(emptyList())
     // -1 表示全部账本。保留原始选择，统计时再展开为实际 id。
@@ -73,6 +77,7 @@ class ChartFragment : XxFragment<ChartFragmentBinding>() {
         bookId = settings.currentBookId
 
         // 当前周期 = 包含今天的账单月（每月起始日 > 1 时，今天可能在日历上月开始的账单月里）。
+        appliedMonthStartDay = settings.monthStartDay
         period = ChartPeriod.containing(System.currentTimeMillis(), settings.monthStartDay)
 
         setupContentCards()
@@ -182,6 +187,7 @@ class ChartFragment : XxFragment<ChartFragmentBinding>() {
             period.start,
             pickedEnd
         ) { mode, pickedYear, pickedMonth, start, end ->
+            periodAutoCurrent = false
             period = when (mode) {
                 ChartPeriod.TYPE_YEAR -> ChartPeriod.ofYear(pickedYear, settings.monthStartDay)
                 ChartPeriod.TYPE_CUSTOM -> ChartPeriod.ofCustomPicked(start, end)
@@ -193,6 +199,7 @@ class ChartFragment : XxFragment<ChartFragmentBinding>() {
 
     private fun shiftPeriod(offset: Int) {
         if (period.isCustom) return
+        periodAutoCurrent = false
         period = period.shift(offset, settings.monthStartDay)
         load()
     }
@@ -413,6 +420,14 @@ class ChartFragment : XxFragment<ChartFragmentBinding>() {
 
     override fun onShow() {
         bookId = settings.currentBookId
+        val startDay = settings.monthStartDay
+        // 回到报表页时：仍是自动账期则跟随今天（跨天/跨账期后回到当前周期）；
+        // 每月起始日改了也要重新落到包含今天的账单月。手动选过的历史账期保持不变。
+        if (periodAutoCurrent || appliedMonthStartDay != startDay) {
+            period = ChartPeriod.containing(System.currentTimeMillis(), startDay)
+            periodAutoCurrent = true
+            appliedMonthStartDay = startDay
+        }
         if (pendingCardOrder() != appliedCardOrder) {
             applyCardOrder()
         }

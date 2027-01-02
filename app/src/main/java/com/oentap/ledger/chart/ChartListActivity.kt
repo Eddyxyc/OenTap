@@ -7,12 +7,25 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.dp
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 import com.oentap.ledger.core.util.InsetsUtils
 import com.oentap.ledger.ui.LedgerHeader
 import com.oentap.ledger.ui.RoundAction
+import com.oentap.ledger.ui.LedgerAction
+import com.oentap.ledger.ui.showLedgerActions
+import com.oentap.ledger.ui.showLedgerPicker
+import com.oentap.ledger.ui.PickerPanel
 import com.oentap.ledger.ui.ledgerContent
 import android.view.View
 import android.view.ViewGroup
@@ -22,10 +35,6 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.github.mikephil.charting.data.PieData
-import com.github.mikephil.charting.data.PieDataSet
-import com.github.mikephil.charting.data.PieEntry
-import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.oentap.ledger.R
 import com.oentap.ledger.core.Settings
 import com.oentap.ledger.core.base.BaseActivity
@@ -37,10 +46,8 @@ import com.oentap.ledger.detail.DetailDatePickerDialog
 import com.oentap.ledger.detail.DetailFormat
 import com.oentap.ledger.detail.DetailVisibility
 import com.oentap.ledger.data.entity.DetailEntity
-import com.oentap.ledger.databinding.ChartActionDialogBinding
 import com.oentap.ledger.databinding.ChartListActivityBinding
 import com.oentap.ledger.databinding.ChartListHeaderBinding
-import com.oentap.ledger.databinding.ChartListSettingDialogBinding
 import com.oentap.ledger.extra.DetailFilter
 import com.oentap.ledger.extra.SearchFilterActivity
 import com.oentap.ledger.extra.ChartDetailListActivity
@@ -96,7 +103,7 @@ class ChartListActivity : BaseActivity() {
     private var dateLabel by mutableStateOf("")
     private var showDateTip by mutableStateOf(false)
 
-    private var piePercent: Boolean = true
+    private var piePercent by mutableStateOf(true)
     private var pieTotal: Double = 0.0
     private var currentDetails: List<DetailEntity> = emptyList()
 
@@ -260,31 +267,53 @@ class ChartListActivity : BaseActivity() {
     }
 
     private fun showSettingDialog() {
-        val dialogBinding = ChartListSettingDialogBinding.inflate(layoutInflater)
-        // 开关语义：勾选 = 显示无标签 / 无商家数据；chartTagEmpty 的 setter 会同步 hide_tag_none flag。
-        dialogBinding.layoutTag.setCheckedWithoutAnim(settings.chartTagEmpty)
-        dialogBinding.layoutTag.setOnCheckedChangeListener { _, checked ->
-            settings.chartTagEmpty = checked
-        }
-        dialogBinding.layoutShop.setCheckedWithoutAnim(settings.chartShopEmpty)
-        dialogBinding.layoutShop.setOnCheckedChangeListener { _, checked ->
-            settings.chartShopEmpty = checked
-        }
-        dialogBinding.layoutCount2.setText(ChartPrefs.pieItemCount(this).toString())
-        val counts = (ChartPrefs.MIN_PIE_ITEM_COUNT..ChartPrefs.MAX_PIE_ITEM_COUNT)
-            .map { it.toString() }
-            .toTypedArray()
-        dialogBinding.layoutCount2.setOnClickListener {
-            val index = counts.indexOf(ChartPrefs.pieItemCount(this).toString()).coerceAtLeast(0)
-            chooseOne(getString(R.string.setting_chart_count2), counts.toList(), index) { which ->
-                ChartPrefs.setPieItemCount(this, counts[which].toInt())
-                dialogBinding.layoutCount2.setText(counts[which])
-                bindHeader(currentDetails)
+        showLedgerPicker { close ->
+            var tagEmpty by remember { mutableStateOf(settings.chartTagEmpty) }
+            var shopEmpty by remember { mutableStateOf(settings.chartShopEmpty) }
+            var pieCount by remember { mutableIntStateOf(ChartPrefs.pieItemCount(this@ChartListActivity)) }
+            PickerPanel(title = getString(R.string.menu_setting), onClose = close) {
+                Card {
+                    // 开关语义：勾选 = 显示无标签 / 无商家数据；chartTagEmpty 的 setter 会同步 hide_tag_none flag。
+                    SwitchPreference(
+                        title = getString(R.string.setting_chart_tag),
+                        checked = tagEmpty,
+                        onCheckedChange = { value ->
+                            tagEmpty = value
+                            settings.chartTagEmpty = value
+                            load()
+                        }
+                    )
+                    SwitchPreference(
+                        title = getString(R.string.setting_chart_shop),
+                        checked = shopEmpty,
+                        onCheckedChange = { value ->
+                            shopEmpty = value
+                            settings.chartShopEmpty = value
+                            load()
+                        }
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Card {
+                    ArrowPreference(
+                        title = getString(R.string.setting_chart_count2),
+                        summary = pieCount.toString(),
+                        onClick = {
+                            val counts = (ChartPrefs.MIN_PIE_ITEM_COUNT..ChartPrefs.MAX_PIE_ITEM_COUNT)
+                                .map { it.toString() }
+                            val index = counts.indexOf(pieCount.toString()).coerceAtLeast(0)
+                            chooseOne(getString(R.string.setting_chart_count2), counts, index) { which ->
+                                val value = counts[which].toInt()
+                                ChartPrefs.setPieItemCount(this@ChartListActivity, value)
+                                pieCount = value
+                                // 只在普通报表下重绑总览卡；收支差/逐月没有扇区设置，避免把当前总览换回旧卡。
+                                if (!isBalanceType && !isEveryMonthType) bindHeader(currentDetails)
+                            }
+                        }
+                    )
+                }
             }
         }
-        BottomSheetDialog(this).apply {
-            setContentView(dialogBinding.root)
-        }.show()
     }
 
     // ============ 时间区间 =============
@@ -453,27 +482,11 @@ class ChartListActivity : BaseActivity() {
     }
 
     private fun setupHeader() {
+        headerBinding.reportOverview.visibility = View.GONE
         headerBinding.balanceOverview.visibility = View.GONE
         headerBinding.cardNormal.visibility = View.VISIBLE
         headerBinding.balanceChart.visibility = View.GONE
         headerBinding.layoutNormal.visibility = View.VISIBLE
-
-        ChartStyles.setupInteractivePieChart(this, headerBinding.pieChart)
-        // 原版 h3.j.j：本页环图只支持单指拖动旋转，setHighlightPerTapEnabled(false) 且不挂选中监听，
-        // 扇区不可点击（下钻只走列表行 ChartActionDialog）。
-        headerBinding.pieChart.setHighlightPerTapEnabled(false)
-        headerBinding.pieChart.apply {
-            holeRadius = 71f
-            transparentCircleRadius = 71f
-            setExtraOffsets(0f, 0f, 0f, 0f)
-        }
-        headerBinding.pieToggle.text = getString(R.string.chart_percent)
-        headerBinding.pieToggle.setOnClickListener {
-            piePercent = !piePercent
-            headerBinding.pieToggle.text =
-                getString(if (piePercent) R.string.chart_percent else R.string.chart_not_percent)
-            bindHeader(currentDetails)
-        }
     }
 
     /** 钻取到明细列表（原版 ChartDetailListActivity）。 */
@@ -677,10 +690,10 @@ class ChartListActivity : BaseActivity() {
     /** 逐月表头：主金额 + 「N个月平均 支出/收入 X」（原版 getEveryMonthTypeSubtitle）。 */
     private fun bindEveryMonthHeader(details: List<DetailEntity>) {
         val sum = details.sumOf { countedAmount(it) }
+        headerBinding.reportOverview.visibility = View.GONE
         headerBinding.balanceOverview.visibility = View.GONE
         headerBinding.cardNormal.visibility = View.VISIBLE
         headerBinding.layoutNormal.visibility = View.VISIBLE
-        headerBinding.pieLayout.visibility = View.GONE
         headerBinding.tvText.text = money(sum)
         headerBinding.tvText.setTextColor(
             DetailFormat.amountColor(this, detailType, DetailEntity.BX_NONE, false)
@@ -747,7 +760,10 @@ class ChartListActivity : BaseActivity() {
                     from = if (income) 3 else 2
                 )
             },
-            onDetail = { openMonthDetail(row) }
+            onDetail = { openMonthDetail(row) },
+            subtitle = chartType?.titleOf(this) ?: titleText,
+            amount = money(row.amount),
+            amountColor = Color(DetailFormat.amountColor(this, row.detailType, DetailEntity.BX_NONE, false))
         )
     }
 
@@ -874,9 +890,9 @@ class ChartListActivity : BaseActivity() {
         // 趋势图 X 轴沿用旧逻辑：日 / 月 / 年各自取桶标题。
         val labels = ordered.map { lineLabel(bucketStart(it.start, bucketUnit())) }
         headerBinding.balanceOverview.visibility = View.VISIBLE
+        headerBinding.reportOverview.visibility = View.GONE
         headerBinding.cardNormal.visibility = View.GONE
         headerBinding.layoutNormal.visibility = View.GONE
-        headerBinding.pieLayout.visibility = View.GONE
         headerBinding.balanceChart.visibility = View.GONE
         headerBinding.balanceOverview.ledgerContent {
             // 读取 Compose 状态：切换「结余 / 收支」后只重组总览卡，不重新查库。
@@ -961,7 +977,10 @@ class ChartListActivity : BaseActivity() {
                     from = 4
                 )
             },
-            onDetail = { openBalanceRowDetail(row) }
+            onDetail = { openBalanceRowDetail(row) },
+            subtitle = chartType?.titleOf(this) ?: titleText,
+            amount = money(row.balance),
+            amountColor = Color(getColor(R.color.line_chart_blue))
         )
     }
 
@@ -1057,7 +1076,10 @@ class ChartListActivity : BaseActivity() {
                 title = group.name,
                 type = ACTION_TYPE_ITEM,
                 onStats = { openDimensionStats(next) },
-                onDetail = { openDetailList(next) }
+                onDetail = { openDetailList(next) },
+                subtitle = titleText,
+                amount = money(group.amount),
+                amountColor = Color(DetailFormat.amountColor(this, detailType, DetailEntity.BX_NONE, false))
             )
             return
         }
@@ -1070,13 +1092,19 @@ class ChartListActivity : BaseActivity() {
                 title = group.name,
                 type = ACTION_TYPE_SPEEDING,
                 onStats = { openDimensionStats(next, DetailEntity.TYPE_SPEEDING, from = 2) },
-                onDetail = { openDetailList(next) }
+                onDetail = { openDetailList(next) },
+                subtitle = titleText,
+                amount = money(group.amount),
+                amountColor = Color(DetailFormat.amountColor(this, DetailEntity.TYPE_SPEEDING, DetailEntity.BX_NONE, false))
             )
             ChartType.INCOME_MONTH -> showChartActionDialog(
                 title = group.name,
                 type = ACTION_TYPE_INCOME,
                 onStats = { openDimensionStats(next, DetailEntity.TYPE_INCOME, from = 3) },
-                onDetail = { openDetailList(next) }
+                onDetail = { openDetailList(next) },
+                subtitle = titleText,
+                amount = money(group.amount),
+                amountColor = Color(DetailFormat.amountColor(this, DetailEntity.TYPE_INCOME, DetailEntity.BX_NONE, false))
             )
             else -> showChartActionDialog(
                 title = group.name,
@@ -1088,13 +1116,16 @@ class ChartListActivity : BaseActivity() {
                         from = 4
                     )
                 },
-                onDetail = { openDetailList(next) }
+                onDetail = { openDetailList(next) },
+                subtitle = titleText,
+                amount = money(group.amount),
+                amountColor = Color(getColor(R.color.line_chart_blue))
             )
         }
     }
 
     /**
-     * 原版 chart/ChartActionDialog（chart_action_dialog.xml 底部弹窗）：
+     * 原版 chart/ChartActionDialog 底部弹窗，改用项目统一的 Miuix 操作面板：
      * - type 0：大类点行，「查看小类统计 / 查看明细 / 取消」；
      * - type 1/2：逐月支出/收入点月行，「查看支出/收入统计 / 查看明细 / 取消」；
      * - type 3：收支差点行，「查看支出统计 / 查看收入统计 / 查看明细 / 取消」。
@@ -1104,45 +1135,39 @@ class ChartListActivity : BaseActivity() {
         title: String,
         type: Int,
         onStats: ((Int) -> Unit)?,
-        onDetail: () -> Unit
+        onDetail: () -> Unit,
+        subtitle: String? = null,
+        amount: String? = null,
+        amountColor: Color = Color.Unspecified
     ) {
-        val dialogBinding = ChartActionDialogBinding.inflate(layoutInflater)
-        dialogBinding.tvTitle.text = title
-        val dialog = BottomSheetDialog(this).apply { setContentView(dialogBinding.root) }
-        dialogBinding.tvCancel.setOnClickListener { dialog.dismiss() }
-        dialogBinding.tvActionDetail.setOnClickListener {
-            dialog.dismiss()
-            onDetail()
+        val actions = mutableListOf<LedgerAction>()
+        when (type) {
+            ACTION_TYPE_BALANCE -> {
+                actions += LedgerAction(
+                    getString(R.string.chart_action_1, getString(R.string.speeding)), R.drawable.ot_expense
+                ) { onStats?.invoke(1) }
+                actions += LedgerAction(
+                    getString(R.string.chart_action_1, getString(R.string.income)), R.drawable.ot_income
+                ) { onStats?.invoke(2) }
+            }
+            ACTION_TYPE_SPEEDING -> actions += LedgerAction(
+                getString(R.string.chart_action_1, getString(R.string.speeding)), R.drawable.ot_expense
+            ) { onStats?.invoke(1) }
+            ACTION_TYPE_INCOME -> actions += LedgerAction(
+                getString(R.string.chart_action_1, getString(R.string.income)), R.drawable.ot_income
+            ) { onStats?.invoke(2) }
+            else -> actions += LedgerAction(
+                getString(R.string.chart_action_1, "小类"), R.drawable.ot_pie
+            ) { onStats?.invoke(1) }
         }
-        if (type == ACTION_TYPE_BALANCE) {
-            dialogBinding.tvAction2.visibility = View.VISIBLE
-            dialogBinding.tvAction1.text =
-                getString(R.string.chart_action_1, getString(R.string.speeding))
-            dialogBinding.tvAction2.text =
-                getString(R.string.chart_action_1, getString(R.string.income))
-            dialogBinding.tvAction1.setOnClickListener {
-                dialog.dismiss()
-                onStats?.invoke(1)
-            }
-            dialogBinding.tvAction2.setOnClickListener {
-                dialog.dismiss()
-                onStats?.invoke(2)
-            }
-        } else {
-            dialogBinding.tvAction2.visibility = View.GONE
-            dialogBinding.tvAction1.text = when (type) {
-                ACTION_TYPE_SPEEDING ->
-                    getString(R.string.chart_action_1, getString(R.string.speeding))
-                ACTION_TYPE_INCOME ->
-                    getString(R.string.chart_action_1, getString(R.string.income))
-                else -> getString(R.string.chart_action_1, "小类")
-            }
-            dialogBinding.tvAction1.setOnClickListener {
-                dialog.dismiss()
-                onStats?.invoke(if (type == ACTION_TYPE_INCOME) 2 else 1)
-            }
-        }
-        dialog.show()
+        actions += LedgerAction(getString(R.string.chart_action_2), R.drawable.ot_receipt, run = onDetail)
+        showLedgerActions(
+            title = title,
+            actions = actions,
+            subtitle = subtitle,
+            amount = amount,
+            amountColor = amountColor
+        )
     }
 
     /** 原版 ChartActionDialog 的「查看支出/收入统计」：按小类打开同一时间区间。 */
@@ -1177,18 +1202,40 @@ class ChartListActivity : BaseActivity() {
             DetailEntity.TYPE_SPEEDING -> expense
             else -> income - expense
         }
-        // 从收支差切回普通报表时收起总览卡，恢复环图卡片。
+        // 普通报表：Miuix 总览卡（环图 + 总金额 + 图例 + 占比/金额切换）。
+        headerBinding.reportOverview.visibility = View.VISIBLE
         headerBinding.balanceOverview.visibility = View.GONE
-        headerBinding.cardNormal.visibility = View.VISIBLE
+        headerBinding.cardNormal.visibility = View.GONE
         headerBinding.balanceChart.visibility = View.GONE
-        headerBinding.layoutNormal.visibility = View.VISIBLE
-        headerBinding.pieLayout.visibility = View.VISIBLE
-        headerBinding.tvText.text = money(amount)
-        headerBinding.tvText.setTextColor(
-            DetailFormat.amountColor(this, detailType, DetailEntity.BX_NONE, false)
-        )
-        headerBinding.tvDate.text = buildSubtitle()
-        bindHeaderPie(details)
+        val type = if (detailType == ChartFragment.TYPE_ALL) null else detailType
+        // 聚合维度跟随进入本页时报表首页选中的 tab（原版 ChartListViewModel.getType()）
+        val slices = aggregator.slices(details, type, ringDimension)
+        pieTotal = slices.sumOf { it.amount }
+        // 原版 setting/recycle/j.java:430：设置值 N 传入聚合时取 N-1，第 N 片起合并成「其他」，
+        // 这样环上一共正好渲染 N 片（我方此前直接传 N，会多出一片）。
+        val maxSlices = (ChartPrefs.pieItemCount(this) - 1).coerceAtLeast(1)
+        val top = ChartAggregator.topSlices(slices, maxSlices, getString(R.string.other))
+        val expenseDirection = detailType != DetailEntity.TYPE_INCOME
+        val palette = ChartStyles.pieColors(this, expenseDirection == settings.amountColorRed)
+        headerBinding.reportOverview.ledgerContent {
+            // 读取 Compose 状态：切换占比/金额只重组总览卡。
+            val percentMode = piePercent
+            ChartReportOverview(
+                title = titleText,
+                subtitle = buildSubtitle(),
+                total = amount,
+                slices = top,
+                palette = palette,
+                hidden = settings.hideAmount,
+                expense = expenseDirection,
+                redExpense = settings.amountColorRed,
+                piePercent = percentMode,
+                emptyText = getString(
+                    if (expenseDirection) R.string.chart_empty_speeding_month else R.string.chart_empty_income_month
+                ),
+                onTogglePie = { piePercent = !piePercent }
+            )
+        }
     }
 
     /**
@@ -1214,45 +1261,6 @@ class ChartListActivity : BaseActivity() {
             R.string.chart_speeding_sum
         }
         return getString(res, periodTitle())
-    }
-
-    private fun bindHeaderPie(details: List<DetailEntity>) {
-        val type = if (detailType == ChartFragment.TYPE_ALL) null else detailType
-        // 聚合维度跟随进入本页时报表首页选中的 tab（原版 ChartListViewModel.getType()）
-        val slices = aggregator.slices(details, type, ringDimension)
-        pieTotal = slices.sumOf { it.amount }
-        // 原版 setting/recycle/j.java:430：设置值 N 传入聚合时取 N-1，第 N 片起合并成「其他」，
-        // 这样环上一共正好渲染 N 片（我方此前直接传 N，会多出一片）。
-        val maxSlices = (ChartPrefs.pieItemCount(this) - 1).coerceAtLeast(1)
-        val top = ChartAggregator.topSlices(slices, maxSlices, getString(R.string.other))
-        if (top.isEmpty()) {
-            headerBinding.pieLayout.visibility = View.GONE
-            headerBinding.pieChart.clear()
-            return
-        }
-        headerBinding.pieLayout.visibility = View.VISIBLE
-        // 中心区域留给「占比/金额」切换按钮，这里不再画中心文字（否则两者重叠成一团）
-        headerBinding.pieChart.setCenterText("")
-
-        val expense = detailType != DetailEntity.TYPE_INCOME
-        val palette = ChartStyles.pieColors(this, expense == settings.amountColorRed)
-        val entries = top.map { PieEntry(it.amount.toFloat(), it.name) }
-        val dataSet = PieDataSet(entries, null).apply {
-            setDrawValues(false)
-            setColors(*palette)
-            sliceSpace = if (entries.size > 1) 2.5f else 0f
-            selectionShift = 0f
-            setAutomaticallyDisableSliceSpacing(true)
-        }
-        headerBinding.pieChart.data = PieData(dataSet)
-        headerBinding.pieChart.invalidate()
-        val legend = top.map { slice ->
-            val label = if (piePercent) {
-                String.format(Locale.getDefault(), "%.2f%%", slice.amount / pieTotal * 100.0)
-            } else money(slice.amount)
-            slice.name to label
-        }
-        headerBinding.pieLegend.ledgerContent { DetailLegend(legend, palette) }
     }
 
     private fun money(amount: Double): String =
