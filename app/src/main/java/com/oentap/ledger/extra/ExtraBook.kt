@@ -77,10 +77,10 @@ object ExtraBookCover {
         }
     }
 
-    /** 封面对应的 drawable；文件封面返回占位图。 */
+    /** 封面对应的 drawable；自定义图片封面由 [load] 读取，缺失时回退到默认封面。 */
     fun drawableOf(key: String?): Int = when {
         key == "c" -> R.drawable.ot_cover_picker
-        else -> artwork(key) ?: R.drawable.ic_custom_cover
+        else -> artwork(key) ?: R.drawable.oentap_azure
     }
 
     /** 是否是「自定义图片封面」。 */
@@ -101,13 +101,14 @@ object ExtraBookCover {
             if (file.exists()) file else null
         }
         if (model == null) {
-            imageView.setImageResource(R.drawable.ic_custom_cover)
+            // 备份里只保存了文件名且没有随包图片时，按小星的做法回退到默认封面，而不是显示破图占位。
+            Glide.with(imageView).load(R.drawable.oentap_azure).centerCrop().into(imageView)
             return
         }
         Glide.with(imageView)
             .load(model)
-            .placeholder(R.drawable.ic_custom_cover)
-            .error(R.drawable.ic_custom_cover)
+            .placeholder(R.drawable.oentap_azure)
+            .error(R.drawable.oentap_azure)
             .centerCrop()
             .into(imageView)
     }

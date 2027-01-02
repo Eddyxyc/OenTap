@@ -6,11 +6,18 @@ import com.oentap.ledger.misc.DetailPhotoStore
 internal data class LchImageNeeds(
     val bills: Set<String> = emptySet(),
     val categories: Set<String> = emptySet(),
-    val accounts: Set<String> = emptySet()
+    val accounts: Set<String> = emptySet(),
+    /** 账本自定义封面图片（小星 AccountBookEntity.icon 里的文件名）。 */
+    val covers: Set<String> = emptySet()
 ) {
-    val names = (bills + categories + accounts).toList()
+    val names = (bills + categories + accounts + covers).toList()
 
-    fun excluding(found: Set<String>) = LchImageNeeds(bills - found, categories - found, accounts - found)
+    fun excluding(found: Set<String>) = LchImageNeeds(
+        bills = bills - found,
+        categories = categories - found,
+        accounts = accounts - found,
+        covers = covers - found
+    )
 }
 
 /** 小星记账账单图片引用的解析规则。 */
@@ -45,4 +52,11 @@ internal object LchPhotos {
     }
 
     fun encode(entries: List<String>): String? = DetailPhotoStore.encode(entries)
+
+    /** 账本封面导入后的 icon 值：优先使用已复制的映射文件名，缺失时保留文件名以回退默认封面。 */
+    fun mappedBookIcon(raw: String, mapped: String?): String = when {
+        mapped == null -> localName(raw) ?: raw
+        isRemote(mapped) -> mapped
+        else -> mapped
+    }
 }

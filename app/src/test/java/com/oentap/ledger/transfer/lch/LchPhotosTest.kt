@@ -109,4 +109,30 @@ class LchPhotosTest {
         assertEquals(LchImageNeeds(bills = setOf("cycle.jpg")), pending)
         assertTrue(pending.excluding(setOf("cycle.jpg")).names.isEmpty())
     }
+
+    @Test fun previewCollectsCustomBookCoverFiles() {
+        val data = LchPreview(
+            "fingerprint",
+            mapOf(
+                "AccountBookEntity" to listOf(
+                    LchRow(1, mapOf("name" to "生存账本", "icon" to "20240101_100000.jpg")),
+                    LchRow(2, mapOf("name" to "日常账本", "icon" to "home3"))
+                )
+            ),
+            emptyMap(),
+            0
+        )
+        assertEquals(setOf("20240101_100000.jpg"), data.imageNeeds.covers)
+        assertEquals(setOf("20240101_100000.jpg"), data.localPhotoNames.toSet())
+        assertTrue(data.imageNeeds.bills.isEmpty())
+    }
+
+    @Test fun mapsImportedBookCoverToCopiedFileAndFallsBackWhenMissing() {
+        val source = "/storage/emulated/0/Android/data/com.cxincx.xxjz/files/images/20240101_100000.jpg"
+        assertEquals("lch_abcdef123456_20240101_100000.jpg",
+            LchPhotos.mappedBookIcon(source, "lch_abcdef123456_20240101_100000.jpg"))
+        assertEquals("20240101_100000.jpg", LchPhotos.mappedBookIcon(source, null))
+        assertEquals("https://example.com/cover.jpg",
+            LchPhotos.mappedBookIcon(source, "https://example.com/cover.jpg"))
+    }
 }

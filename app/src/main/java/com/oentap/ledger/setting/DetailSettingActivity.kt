@@ -149,31 +149,21 @@ class DetailSettingActivity : XxSettingActivity() {
     // ---------------- 键盘 ----------------
 
     private fun setupKeyboardSection() {
-        // 键盘控件（widget/keyboard/KeyboardWidget）读的是 Settings.flag("keyboard_*")，
-        // 这里两个存储都写：Settings 属性给设置页/其它页面读，flag 给键盘控件读，改完立刻生效。
-        settings.setFlag(FLAG_HAPTIC, settings.keyboardHaptic)
-        settings.setFlag(FLAG_SHOW_CALCULATOR, settings.showCalculator)
-        settings.setFlag(FLAG_REVERSE, settings.keyboardDesc)
-        settings.setFlag(FLAG_LARGE, settings.keyboardLarge)
-
         binding.switchHaptic.setCheckedWithoutAnim(settings.keyboardHaptic)
         binding.switchHaptic.setOnCheckedChangeListener { _, checked ->
             settings.keyboardHaptic = checked
-            settings.setFlag(FLAG_HAPTIC, checked)
             changed = true
         }
 
         binding.switchShowCalculate.setCheckedWithoutAnim(settings.showCalculator)
         binding.switchShowCalculate.setOnCheckedChangeListener { _, checked ->
             settings.showCalculator = checked
-            settings.setFlag(FLAG_SHOW_CALCULATOR, checked)
             changed = true
         }
 
         binding.switchKeyboardDesc.setCheckedWithoutAnim(settings.keyboardDesc)
         binding.switchKeyboardDesc.setOnCheckedChangeListener { _, checked ->
             settings.keyboardDesc = checked
-            settings.setFlag(FLAG_REVERSE, checked)
             changed = true
         }
 
@@ -181,7 +171,6 @@ class DetailSettingActivity : XxSettingActivity() {
         binding.tvKeyboardSize.bindChoice(sizeNames, if (settings.keyboardLarge) 1 else 0) { which ->
             val large = which == 1
             settings.keyboardLarge = large
-            settings.setFlag(FLAG_LARGE, large)
             changed = true
         }
     }
@@ -254,11 +243,5 @@ class DetailSettingActivity : XxSettingActivity() {
 
         /** 原版 DetailCreateSettingActivity 的定位权限帮助页。 */
         private const val LOCATION_HELP_URL = "file:///android_asset/support/common/17.html"
-
-        // KeyboardWidget 读取的 flag key（Settings.flag/setFlag 会自动加 "flag_" 前缀）
-        private const val FLAG_HAPTIC = "keyboard_haptic"
-        private const val FLAG_SHOW_CALCULATOR = "keyboard_show_calculator"
-        private const val FLAG_REVERSE = "keyboard_reverse"
-        private const val FLAG_LARGE = "keyboard_large"
     }
 }

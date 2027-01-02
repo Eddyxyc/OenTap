@@ -12,13 +12,14 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import com.oentap.ledger.budget.BudgetCalc
 import com.oentap.ledger.core.util.AmountUtils
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,8 +27,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -117,19 +120,29 @@ internal fun ChoicePanel(
             rememberLazyListState(initialFirstVisibleItemIndex = first)
         }
         LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth().heightIn(min = 60.dp, max = 430.dp)
-            .clip(shape).background(colors.surfaceContainer), state = listState, contentPadding = PaddingValues(6.dp)) {
+            .clip(shape).background(colors.surfaceContainer), state = listState,
+            contentPadding = PaddingValues(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (visible.isEmpty()) item {
                 Text(if (query.isNotBlank()) "没有匹配项" else "暂无$title", Modifier.padding(15.dp),
                     fontSize = 15.sp, color = colors.onSurfaceVariantSummary)
             }
             items(visible, key = { it.id }) { item ->
                 val checked = item.id in ids
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp))
-                    .background(if (checked) highlight.copy(.14f) else colors.surfaceContainer)
-                    .semantics { selected = checked }.clickable {
-                        if (!multiple) submit(listOf(item.id))
-                        else update(if (checked) ids - item.id else ids + item.id)
-                    }.heightIn(min = 51.dp).padding(horizontal = 13.dp, vertical = 5.dp),
+                val rowShape = RoundedCornerShape(15.dp)
+                val selectModifier = if (multiple) {
+                    Modifier.toggleable(value = checked, role = Role.Checkbox) {
+                        update(if (checked) ids - item.id else ids + item.id)
+                    }
+                } else {
+                    Modifier.selectable(selected = checked, role = Role.RadioButton) {
+                        submit(listOf(item.id))
+                    }
+                }
+                Row(Modifier.fillMaxWidth().clip(rowShape)
+                    .background(if (checked) highlight.copy(.14f) else Color.Transparent)
+                    .then(if (checked) Modifier.border(1.5.dp, highlight, rowShape) else Modifier)
+                    .then(selectModifier)
+                    .heightIn(min = 52.dp).padding(horizontal = 13.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(item.name, Modifier.weight(1f), fontSize = 16.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
                         color = if (checked) highlight else colors.onSurface,
@@ -145,12 +158,13 @@ internal fun ChoicePanel(
                                 tint = colors.primary)
                         }
                     }
-                    if (checked || multiple) {
-                        // 所有选择入口使用同一套圆角勾选态，避免单选圆形、多选方形在相邻页面跳变。
-                        Box(Modifier.size(22.dp).background(if (checked) highlight else colors.onSurface.copy(.08f),
-                            RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
-                            if (checked) Icon(painterResource(R.drawable.ot_check), null, Modifier.size(16.dp), tint = MiuixTheme.colorScheme.onPrimary)
-                        }
+                    if (checked) {
+                        // 与首页导入来源等选择行一致：选中项使用主题色浅底、描边和圆形勾选。
+                        Icon(painterResource(R.drawable.ot_check), "已选择",
+                            Modifier.size(22.dp).background(highlight, CircleShape).padding(3.dp),
+                            tint = colors.onPrimary)
+                    } else if (multiple) {
+                        Box(Modifier.size(22.dp).border(1.5.dp, colors.onSurface.copy(.18f), CircleShape))
                     }
                 }
             }

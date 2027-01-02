@@ -64,7 +64,10 @@ internal data class LchPreview(
     val imageNeeds = LchImageNeeds(
         bills = photoReferences.mapNotNull(LchPhotos::localName).toSet(),
         categories = iconNames("TypeEntity", "ItemTypeEntity"),
-        accounts = iconNames("AccountEntity")
+        accounts = iconNames("AccountEntity"),
+        // 小星 4.0.8 的自定义账本封面只是 files/images 下的文件名，
+        // .lch 本身不包含图片，需要和账单图片一起从备份文件夹 / ZIP 匹配。
+        covers = iconNames("AccountBookEntity")
     )
     val localPhotoNames get() = imageNeeds.names
 

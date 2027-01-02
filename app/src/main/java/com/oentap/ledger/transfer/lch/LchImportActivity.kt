@@ -349,6 +349,7 @@ class LchImportActivity : GlassPage() {
                 if (needs.bills.isNotEmpty()) add("账单图片 ${needs.bills.size} 张")
                 if (needs.categories.isNotEmpty()) add("分类图标 ${needs.categories.size} 个")
                 if (needs.accounts.isNotEmpty()) add("账户图标 ${needs.accounts.size} 个")
+                if (needs.covers.isNotEmpty()) add("账本封面 ${needs.covers.size} 张")
             }.joinToString(" · ")
             Text(summary, Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                 fontWeight = FontWeight.Medium, fontSize = 15.sp, lineHeight = 22.sp)

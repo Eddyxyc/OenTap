@@ -65,9 +65,10 @@ class KeyboardWidget @JvmOverloads constructor(
     private var lastRecreateText: String? = null
 
     init {
-        // 原版键盘构造读 keyboard_show_calculate，这里沿用设置页写的 flag key
-        showOperator = Settings.get(context).flag("keyboard_show_calculator")
-        if (Settings.get(context).flag("keyboard_large")) {
+        // 直接读取设置属性，保证默认触感与 .lch 导入的键盘偏好立即可用，不依赖先打开设置页同步 flag。
+        val settings = Settings.get(context)
+        showOperator = settings.showCalculator
+        if (settings.keyboardLarge) {
             binding.keyboardLayoutKeyboard.layoutParams = binding.keyboardLayoutKeyboard.layoutParams.apply {
                 height = UiUtils.dp(context, 256f)
             }
@@ -77,7 +78,7 @@ class KeyboardWidget @JvmOverloads constructor(
         }
         addView(binding.root)
 
-        if (Settings.get(context).flag("keyboard_reverse")) {
+        if (settings.keyboardDesc) {
             binding.btn00.text = "7"; binding.btn01.text = "8"; binding.btn02.text = "9"
             binding.btn10.text = "4"; binding.btn11.text = "5"; binding.btn12.text = "6"
             binding.btn20.text = "1"; binding.btn21.text = "2"; binding.btn22.text = "3"
@@ -184,7 +185,7 @@ class KeyboardWidget @JvmOverloads constructor(
 
     private fun applyOperatorVisibility(show: Boolean, animate: Boolean) {
         val calc = binding.keyboardLayoutCalculate
-        val width = UiUtils.dp(context, if (Settings.get(context).flag("keyboard_large")) 56f else 48f)
+        val width = UiUtils.dp(context, if (Settings.get(context).keyboardLarge) 56f else 48f)
         if (!show) {
             calc.visibility = View.GONE
             (calc.layoutParams as LinearLayout.LayoutParams).width = 0
@@ -402,7 +403,7 @@ class KeyboardWidget @JvmOverloads constructor(
     }
 
     override fun onClick(view: View) {
-        if (Settings.get(context).flag("keyboard_haptic")) UiUtils.haptic(view)
+        if (Settings.get(context).keyboardHaptic) UiUtils.haptic(view)
 
         when (view.id) {
             R.id.keyboard_btn_clear -> backspace()

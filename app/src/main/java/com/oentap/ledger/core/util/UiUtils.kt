@@ -52,6 +52,6 @@ object UiUtils {
 
     /** 轻微触感反馈。 */
     fun haptic(view: View) {
-        view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+        view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
     }
 }

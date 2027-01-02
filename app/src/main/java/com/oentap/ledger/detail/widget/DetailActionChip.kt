@@ -49,13 +49,13 @@ open class DetailActionChip @JvmOverloads constructor(
         }
     }
 
-    /** 选中态配色：选中用 secondaryContainer，未选中用 surfaceContainerHigh。 */
+    /** 选中态配色：与分类、筛选 chip 一致，用主题色实底强调；未选中用浅底。 */
     fun updateTextColor(selected: Boolean) {
         val textColor: Int
         val backgroundColor: Int
         if (selected) {
-            textColor = WidgetUtils.colorOnSecondaryContainer(context)
-            backgroundColor = WidgetUtils.colorSecondaryContainer(context)
+            textColor = WidgetUtils.colorOnPrimary(context)
+            backgroundColor = WidgetUtils.colorPrimary(context)
         } else {
             textColor = WidgetUtils.colorOnSurfaceVariant(context)
             backgroundColor = WidgetUtils.themeColor(

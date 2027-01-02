@@ -25,8 +25,8 @@ android {
         buildConfigField("String", "LEGACY_SCHEME", "\"$legacyScheme\"")
         minSdk = 24
         targetSdk = 36
-        versionCode = 142
-        versionName = "0.0.36"
+        versionCode = 143
+        versionName = "0.0.37"
         multiDexEnabled = true
     }
 

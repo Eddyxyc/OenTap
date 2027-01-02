@@ -130,6 +130,8 @@ internal class LchImporter(
     private var accountIconOverrides: Map<Long, String> = emptyMap()
     private var categoryIconOverrides: Map<Long, String> = emptyMap()
     private var subCategoryIconOverrides: Map<Long, String> = emptyMap()
+    /** 源账本 id -> 复制到一点记 photo 目录后的自定义封面文件名（或网络地址）。 */
+    private var bookIconOverrides: Map<Long, String> = emptyMap()
 
     private fun lookup(table: String, id: Long) = sourceIndex[table]?.get(id)
 
@@ -168,7 +170,7 @@ internal class LchImporter(
                     while (name in names) name = "$original · 导入 ${number++}"
                     names.add(name)
                     val detailRows = source.books[oldBook].orEmpty()
-                    val sourceIcon = old?.text("icon") ?: "home0"
+                    val sourceIcon = bookIconOverrides[oldBook] ?: old?.text("icon") ?: "home0"
                     val sourceUseCount = old?.long("useCount") ?: 1L
                     val sourceOrder = old?.long("order") ?: (now + books.size)
                     val sourceIsDelete = old?.flag("isDelete") == true
@@ -314,6 +316,16 @@ internal class LchImporter(
             mapIcon(row.text("icon"), account = false)?.let { subIcons[row.id] = it }
         }
         subCategoryIconOverrides = subIcons
+        // 账本自定义封面与小星一致保存在 images/ 中，icon 字段只存文件名。
+        // 复制后账本图标改为 photo 目录中的映射文件名，界面即可按自定义图片封面加载。
+        val bookIcons = HashMap<Long, String>()
+        for (row in source.rows["AccountBookEntity"].orEmpty()) {
+            val raw = row.text("icon") ?: continue
+            if (!LchPhotos.isLocalImage(raw)) continue
+            val mapped = if (photos != null) photos.map(listOf(raw)).firstOrNull() else null
+            bookIcons[row.id] = LchPhotos.mappedBookIcon(raw, mapped)
+        }
+        bookIconOverrides = bookIcons
         return PreparedImages(details, cycleImages)
     }
 

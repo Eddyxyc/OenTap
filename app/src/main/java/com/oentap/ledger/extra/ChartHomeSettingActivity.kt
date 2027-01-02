@@ -10,6 +10,8 @@ import androidx.recyclerview.widget.RecyclerView
 import com.oentap.ledger.R
 import com.oentap.ledger.core.Settings
 import com.oentap.ledger.core.base.XxSettingActivity
+import com.oentap.ledger.core.util.ListSpacing
+import com.oentap.ledger.core.util.UiUtils
 import com.oentap.ledger.databinding.HomeOrderItemBinding
 import com.oentap.ledger.databinding.SettingChartActivityBinding
 
@@ -36,6 +38,7 @@ class ChartHomeSettingActivity : XxSettingActivity() {
         val order = OrderAdapter()
         binding.rvList.layoutManager = LinearLayoutManager(this)
         binding.rvList.isNestedScrollingEnabled = false
+        binding.rvList.addItemDecoration(ListSpacing(UiUtils.dp(this, 8f)))
         binding.rvList.adapter = order
         ExtraDrag.attach(binding.rvList, onMove = order::move)
     }

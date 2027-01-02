@@ -952,7 +952,8 @@ class DetailCreateFragment : XxFragment<DetailCreateFragmentBinding>() {
                 else -> getString(R.string.bx_none)
             }
         )
-        chip.updateTextColor(tab.bx != 0)
+        // 报销 chip 展示的是当前选中的报销方式，非报销同样是明确的选中状态。
+        chip.updateTextColor(true)
     }
 
     private fun showPreferentialDialog() {
@@ -994,7 +995,8 @@ class DetailCreateFragment : XxFragment<DetailCreateFragmentBinding>() {
             if (refund > 0) getString(R.string.detail_refund_amount, AmountUtils.display(refund, false))
             else getString(R.string.detail_refund_amount_none)
         )
-        chipRefund?.updateTextColor(refund > 0)
+        // 无退款也是当前选中的退款状态，需要保持明显的选中样式。
+        chipRefund?.updateTextColor(true)
     }
 
     /** 分期 chip（原版 DetailCreateFragment.java:628-633：编辑分期明细时显示「分期第 N 期」）。 */

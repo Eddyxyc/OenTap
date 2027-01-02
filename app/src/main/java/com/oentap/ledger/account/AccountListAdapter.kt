@@ -214,7 +214,7 @@ class AccountListAdapter(
                         if (settings.clickCoverToBook && !settings.hideBookBar) {
                             context.startActivity(com.oentap.ledger.manage.BookManageActivity.create(context))
                         } else onEyeClick()
-                    }, cover = cover, darkText = darkText, artwork = R.drawable.oentap_savings)
+                    }, cover = cover, darkText = darkText)
                 }
             }
         }
