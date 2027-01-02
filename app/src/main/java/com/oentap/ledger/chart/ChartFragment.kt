@@ -348,8 +348,8 @@ class ChartFragment : XxFragment<ChartFragmentBinding>() {
                 context,
                 memberNames,
                 accountNames,
-                hideTagNone = settings.flag(FLAG_HIDE_TAG_NONE),
-                hideShopNone = settings.flag(FLAG_HIDE_SHOP_NONE)
+                hideTagNone = !settings.chartTagEmpty,
+                hideShopNone = !settings.chartShopEmpty
             )
 
             // 自定义区间的首尾可能只占账单月的一部分，曲线和饼图共用已筛选的明细。
@@ -435,8 +435,5 @@ class ChartFragment : XxFragment<ChartFragmentBinding>() {
 
         private const val DAY_MILLIS = 24L * 60 * 60 * 1000
 
-        /** 报表设置里「隐藏无标签/无商家明细」的开关键（原版 AppConfig hide_tag_none / hide_shop_none）。 */
-        private const val FLAG_HIDE_TAG_NONE = "hide_tag_none"
-        private const val FLAG_HIDE_SHOP_NONE = "hide_shop_none"
     }
 }

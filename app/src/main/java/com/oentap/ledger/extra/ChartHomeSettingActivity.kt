@@ -43,14 +43,14 @@ class ChartHomeSettingActivity : XxSettingActivity() {
         ExtraDrag.attach(binding.rvList, onMove = order::move)
     }
 
+    // chartTagEmpty / chartShopEmpty 的 setter 会同步 hide_tag_none / hide_shop_none flag，
+    // 报表首页、列表页、导入逻辑都读同一口径。
     private fun applyTagSwitch(checked: Boolean) {
         settings.chartTagEmpty = checked
-        settings.setFlag(FLAG_HIDE_TAG_NONE, !checked)
     }
 
     private fun applyShopSwitch(checked: Boolean) {
         settings.chartShopEmpty = checked
-        settings.setFlag(FLAG_HIDE_SHOP_NONE, !checked)
     }
 
     private inner class OrderAdapter : RecyclerView.Adapter<OrderAdapter.Holder>() {
@@ -81,9 +81,6 @@ class ChartHomeSettingActivity : XxSettingActivity() {
     }
 
     companion object {
-        private const val FLAG_HIDE_TAG_NONE = "hide_tag_none"
-        private const val FLAG_HIDE_SHOP_NONE = "hide_shop_none"
-
         fun start(context: Context) {
             val intent = Intent(context, ChartHomeSettingActivity::class.java)
             if (context !is android.app.Activity) {

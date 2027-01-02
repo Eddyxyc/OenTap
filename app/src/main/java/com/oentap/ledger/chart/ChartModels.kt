@@ -239,7 +239,7 @@ data class TrendPoint(
 
 /**
  * 报表聚合（复刻原版 ChartViewModel.updateData 的口径）：
- * - 只统计未删除、非预记账、计入收支的明细；
+ * - 只统计未删除、非预记账、计入收支且非报销（bx=0）的明细；
  * - 金额取「分摊后金额」：memberSumAmount >= 0 用它，否则 amount - refundAmount
  *   （原版 ChartListViewModel.getSum）；
  * - 角色维度按 memberAmount 里的分摊额展开，没有分摊数据时才按人数平摊；
@@ -277,9 +277,9 @@ class ChartAggregator(
         val counts = LinkedHashMap<String, Int>()
         val samples = LinkedHashMap<String, DetailEntity>()
         details.forEach { detail ->
-            if (!isCounted(detail, detailType)) return@forEach
-            if (dimension == ChartDimension.TAG && hideTagNone && detail.tagName.isNullOrBlank()) return@forEach
-            if (dimension == ChartDimension.SHOP && hideShopNone && detail.shopName.isNullOrBlank()) return@forEach
+            if (!countsFor(detail, detailType, dimension, hideTagNone, hideShopNone, includeNotInclude)) {
+                return@forEach
+            }
             val amount = countedAmount(detail)
             if (amount <= 0.0) return@forEach
             entriesOf(detail, dimension, amount).forEach { (name, value) ->
@@ -389,12 +389,6 @@ class ChartAggregator(
             }
         }
 
-    private fun isCounted(detail: DetailEntity, detailType: Int?): Boolean {
-        if (detail.isDelete || detail.isPre) return false
-        if (detail.isNotInclude && !includeNotInclude) return false
-        return detailType == null || detail.detailType == detailType
-    }
-
     private fun merge(sums: LinkedHashMap<String, Double>, key: String, amount: Double) {
         val safeKey = key.ifEmpty { unknown() }
         sums[safeKey] = (sums[safeKey] ?: 0.0) + amount
@@ -422,11 +416,37 @@ class ChartAggregator(
     companion object {
         const val NO_MEMBER = "无角色"
 
-        /** 统计口径：未删除 + 非预记账 + 计入收支。 */
+        /**
+         * 统计口径：未删除 + 非预记账 + 计入收支 + 非报销。
+         * 对应小星 ChartViewModel.loadSpeedingPieChart / loadIncomePieChart / loadEveryMonth
+         * 的查询条件（`bx = 0`），待报销、已报销明细不计入收支报表。
+         */
         fun included(details: List<DetailEntity>, detailType: Int): List<DetailEntity> =
             details.filter {
-                !it.isDelete && !it.isPre && !it.isNotInclude && it.detailType == detailType
+                !it.isDelete && !it.isPre && !it.isNotInclude &&
+                    it.bx == DetailEntity.BX_NONE && it.detailType == detailType
             }
+
+        /**
+         * 单条明细是否参与某个维度的分组统计：
+         * 「不显示无标签 / 无商家」开关只影响标签 / 商家两个维度，
+         * 小类、大类、角色、账户维度必须照常统计这些明细（对齐小星 updateDataByTag / updateDataByShop）。
+         */
+        fun countsFor(
+            detail: DetailEntity,
+            detailType: Int?,
+            dimension: ChartDimension,
+            hideTagNone: Boolean = false,
+            hideShopNone: Boolean = false,
+            includeNotInclude: Boolean = false
+        ): Boolean {
+            if (detail.isDelete || detail.isPre) return false
+            if (detail.isNotInclude && !includeNotInclude) return false
+            if (detailType != null && detail.detailType != detailType) return false
+            if (dimension == ChartDimension.TAG && hideTagNone && detail.tagName.isNullOrBlank()) return false
+            if (dimension == ChartDimension.SHOP && hideShopNone && detail.shopName.isNullOrBlank()) return false
+            return true
+        }
 
         /** 二级分类名，缺省回落到一级分类名。 */
         fun itemTypeNameOf(detail: DetailEntity): String =

@@ -402,18 +402,36 @@ class Settings private constructor(private val sp: SharedPreferences) {
             sp.edit().putBoolean(KEY_CHART_SUMMARY, value).apply()
         }
 
-    /** 报表显示「无标签」数据。 */
+    /**
+     * 报表显示「无标签」数据（原版 hide_tag_none 开关的反向）。
+     * 与通用 flag 共用同一个 `flag_hide_tag_none` 键，导入、设置页、列表明细页读写口径一致；
+     * 老版本只写过 `chart_tag_empty` 时回退读取旧键。
+     */
     var chartTagEmpty: Boolean
-        get() = sp.getBoolean(KEY_CHART_TAG_EMPTY, true)
+        get() = if (sp.contains(FLAG_HIDE_TAG_NONE)) {
+            !sp.getBoolean(FLAG_HIDE_TAG_NONE, false)
+        } else {
+            sp.getBoolean(KEY_CHART_TAG_EMPTY, true)
+        }
         set(value) {
-            sp.edit().putBoolean(KEY_CHART_TAG_EMPTY, value).apply()
+            sp.edit()
+                .putBoolean(KEY_CHART_TAG_EMPTY, value)
+                .putBoolean(FLAG_HIDE_TAG_NONE, !value)
+                .apply()
         }
 
-    /** 报表显示「无商家」数据。 */
+    /** 报表显示「无商家」数据（原版 hide_shop_none 开关的反向，读写口径同上）。 */
     var chartShopEmpty: Boolean
-        get() = sp.getBoolean(KEY_CHART_SHOP_EMPTY, true)
+        get() = if (sp.contains(FLAG_HIDE_SHOP_NONE)) {
+            !sp.getBoolean(FLAG_HIDE_SHOP_NONE, false)
+        } else {
+            sp.getBoolean(KEY_CHART_SHOP_EMPTY, true)
+        }
         set(value) {
-            sp.edit().putBoolean(KEY_CHART_SHOP_EMPTY, value).apply()
+            sp.edit()
+                .putBoolean(KEY_CHART_SHOP_EMPTY, value)
+                .putBoolean(FLAG_HIDE_SHOP_NONE, !value)
+                .apply()
         }
 
     /** 每月起始日（1-28，默认 1）。 */
@@ -713,6 +731,8 @@ class Settings private constructor(private val sp: SharedPreferences) {
         private const val KEY_CHART_SUMMARY = "chart_summary"
         private const val KEY_CHART_TAG_EMPTY = "chart_tag_empty"
         private const val KEY_CHART_SHOP_EMPTY = "chart_shop_empty"
+    private const val FLAG_HIDE_TAG_NONE = "flag_hide_tag_none"
+    private const val FLAG_HIDE_SHOP_NONE = "flag_hide_shop_none"
         private const val KEY_MONTH_START_DAY = "month_start_day"
         private const val KEY_WEEK_START_DAY = "week_start_day"
         private const val KEY_NOTIFY_CREATE = "notify_create"

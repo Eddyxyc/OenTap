@@ -30,10 +30,6 @@ import com.oentap.ledger.main.entry.DetailCreateActivity
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
-// 原版 AppConfigEntity hide_tag_none / hide_shop_none（与 ChartListActivity / ChartFragment 同 key）
-private const val FLAG_HIDE_TAG_NONE = "hide_tag_none"
-private const val FLAG_HIDE_SHOP_NONE = "hide_shop_none"
-
 /**
  * 报表钻取明细（原版 chart/ChartDetailListActivity，复用 detail_list_activity.xml）。
  *
@@ -223,16 +219,14 @@ class ChartDetailListActivity : BaseActivity() {
             } else {
                 db.detailDao().listRange(bookId, start, end)
             }
+            // 隐藏无标签/无商家只影响标签/商家维度的分组统计，不用于明细列表本身：
+            // 钻取页只按维度条件、报销/不计入收支口径和关键词过滤。
             val aggregator = ChartAggregator(
                 context = this@ChartDetailListActivity,
                 memberNames = db.memberDao().all().associate { it.id to it.name },
-                accountNames = db.accountDao().all().associate { it.id to it.name },
-                // 原版 AppConfigEntity hide_tag_none / hide_shop_none：开启「不显示无标签/无商家」时
-                // 明细钻取同样要排除，否则报表首页与钻取页笔数/合计不一致。
-                hideTagNone = settings.flag(FLAG_HIDE_TAG_NONE),
-                hideShopNone = settings.flag(FLAG_HIDE_SHOP_NONE)
+                accountNames = db.accountDao().all().associate { it.id to it.name }
             )
-            val list = all.filter { matches(it, aggregator) && matchesKeyword(it) && !isHiddenEmpty(it) }
+            val list = all.filter { matches(it, aggregator) && matchesKeyword(it) }
             val days = DetailGrouping.daysOf(start, end)
             val groups = DetailGrouping.build(list, sortType)
             val stats = DetailGrouping.stats(list, days > 1, days, sortText(list.size))
@@ -290,11 +284,6 @@ class ChartDetailListActivity : BaseActivity() {
             detail.amount.toString()
         ).any { it.contains(kw, ignoreCase = true) }
     }
-
-    /** 原版 AppConfigEntity hide_tag_none / hide_shop_none：钻取页同样剔除。 */
-    private fun isHiddenEmpty(detail: DetailEntity): Boolean =
-        (settings.flag(FLAG_HIDE_TAG_NONE) && detail.tagName.isNullOrBlank()) ||
-            (settings.flag(FLAG_HIDE_SHOP_NONE) && detail.shopName.isNullOrBlank())
 
     private fun defaultStart(): Long {
         val cal = Calendar.getInstance()

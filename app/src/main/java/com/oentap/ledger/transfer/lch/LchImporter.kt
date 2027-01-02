@@ -511,6 +511,7 @@ internal class LchImporter(
             "calendar_show_lunar" -> settings.calendarLunar = bool
             "calendar_heat_map" -> int?.let { settings.calendarHeatMap = it }
             "chart_summary" -> settings.chartSummary = bool
+            // chartTagEmpty / chartShopEmpty 的 setter 会同步 hide_tag_none / hide_shop_none flag。
             "hide_shop_none" -> settings.chartShopEmpty = !bool
             "hide_tag_none" -> settings.chartTagEmpty = !bool
             "hide_home_bottom_tab" -> settings.showBottomBar = !bool

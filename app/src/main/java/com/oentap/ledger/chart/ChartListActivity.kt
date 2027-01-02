@@ -107,8 +107,8 @@ class ChartListActivity : BaseActivity() {
     /** 逐月视图的行（原版 i3.a 列表的 month 分支）；其它视图下为空。 */
     private var monthRows: List<ChartMonthRow> = emptyList()
     private var monthAdapter: ChartMonthAdapter? = null
-    /** 折线画「收支」双线还是「结余」单线（原版 AppConfig 键 balance_line_si，默认结余）。 */
-    private var balanceLineSi: Boolean = false
+    /** 趋势图切换：true 画「收支」双线，false 画「结余」单线（原版 AppConfig 键 balance_line_si，默认结余）。 */
+    private var balanceLineSi by mutableStateOf(false)
     /** 列表当前挂的是哪套适配器（0 普通 / 1 收支差 / 2 逐月），避免每次 load 都重建。 */
     private var boundListMode: Int? = null
 
@@ -261,13 +261,14 @@ class ChartListActivity : BaseActivity() {
 
     private fun showSettingDialog() {
         val dialogBinding = ChartListSettingDialogBinding.inflate(layoutInflater)
-        dialogBinding.layoutTag.setCheckedWithoutAnim(!settings.flag(FLAG_HIDE_TAG_NONE))
+        // 开关语义：勾选 = 显示无标签 / 无商家数据；chartTagEmpty 的 setter 会同步 hide_tag_none flag。
+        dialogBinding.layoutTag.setCheckedWithoutAnim(settings.chartTagEmpty)
         dialogBinding.layoutTag.setOnCheckedChangeListener { _, checked ->
-            settings.setFlag(FLAG_HIDE_TAG_NONE, !checked)
+            settings.chartTagEmpty = checked
         }
-        dialogBinding.layoutShop.setCheckedWithoutAnim(!settings.flag(FLAG_HIDE_SHOP_NONE))
+        dialogBinding.layoutShop.setCheckedWithoutAnim(settings.chartShopEmpty)
         dialogBinding.layoutShop.setOnCheckedChangeListener { _, checked ->
-            settings.setFlag(FLAG_HIDE_SHOP_NONE, !checked)
+            settings.chartShopEmpty = checked
         }
         dialogBinding.layoutCount2.setText(ChartPrefs.pieItemCount(this).toString())
         val counts = (ChartPrefs.MIN_PIE_ITEM_COUNT..ChartPrefs.MAX_PIE_ITEM_COUNT)
@@ -452,25 +453,10 @@ class ChartListActivity : BaseActivity() {
     }
 
     private fun setupHeader() {
-        headerBinding.layoutBalance.visibility = View.GONE
-        headerBinding.layoutBalanceDay.visibility = View.GONE
-        headerBinding.balanceLineToggle.visibility = View.GONE
+        headerBinding.balanceOverview.visibility = View.GONE
+        headerBinding.cardNormal.visibility = View.VISIBLE
         headerBinding.balanceChart.visibility = View.GONE
         headerBinding.layoutNormal.visibility = View.VISIBLE
-
-        // 原版 ChartListActivity:353 balanceLineToggle：勾选状态存在 AppConfig 的 balance_line_si
-        headerBinding.balanceLineToggle.addOnButtonCheckedListener { _, checkedId, isChecked ->
-            if (!isChecked || !isBalanceType) return@addOnButtonCheckedListener
-            val showSpeedingIncome = checkedId == R.id.btn_speeding_income
-            if (showSpeedingIncome == balanceLineSi) return@addOnButtonCheckedListener
-            balanceLineSi = showSpeedingIncome
-            lifecycleScope.launch {
-                db.appConfigDao().put(
-                    AppConfigEntity(PREF_BALANCE_LINE_SI, showSpeedingIncome.toString())
-                )
-            }
-            bindBalanceChart()
-        }
 
         ChartStyles.setupInteractivePieChart(this, headerBinding.pieChart)
         // 原版 h3.j.j：本页环图只支持单指拖动旋转，setHighlightPerTapEnabled(false) 且不挂选中监听，
@@ -524,14 +510,13 @@ class ChartListActivity : BaseActivity() {
                 this@ChartListActivity,
                 memberNames,
                 accountNames,
-                hideTagNone = settings.flag(FLAG_HIDE_TAG_NONE),
-                hideShopNone = settings.flag(FLAG_HIDE_SHOP_NONE),
+                hideTagNone = !settings.chartTagEmpty,
+                hideShopNone = !settings.chartShopEmpty,
                 includeNotInclude = from == 1
             )
             bindChartListIcons()
 
             balanceLineSi = db.appConfigDao().get(PREF_BALANCE_LINE_SI)?.toBoolean() ?: false
-            applyBalanceToggle()
             bindListAdapter()
             when {
                 isBalanceType -> loadBalance()
@@ -548,27 +533,15 @@ class ChartListActivity : BaseActivity() {
         val (start, end) = filterModel?.dateRange(period.first, period.second) ?: period
         val rows = queryRows(start, end)
         val all = DetailVisibility.filter(rows, settings.hideSystemType)
-        val filtered = hideEmptyGroups(all.filter { detail ->
+        // 原版 hide_tag_none / hide_shop_none 只在按标签 / 商家分组时跳过无标签、无商家的明细
+        // （ChartAggregator.groups 内处理）；其他维度（小类、大类、账户等）必须保留这些明细。
+        val filtered = all.filter { detail ->
             (detailType == ChartFragment.TYPE_ALL || detail.detailType == detailType) &&
                 matchFilter(detail) &&
                 (filterModel?.matches(detail) ?: true)
-        })
+        }
         currentDetails = filtered
         render(filtered)
-    }
-
-    /**
-     * 原版 ChartListViewModel.filter：开启「不显示无标签/无商家」时，列表页直接剔除对应明细
-     * （首页仍计入总额，只把该组从饼图/排行里拿掉）。两个开关对列表页所有维度生效。
-     */
-    private fun hideEmptyGroups(details: List<DetailEntity>): List<DetailEntity> {
-        val hideTag = settings.flag(FLAG_HIDE_TAG_NONE)
-        val hideShop = settings.flag(FLAG_HIDE_SHOP_NONE)
-        if (!hideTag && !hideShop) return details
-        return details.filter {
-            !(hideTag && it.tagName.isNullOrBlank()) &&
-                !(hideShop && it.shopName.isNullOrBlank())
-        }
     }
 
     /** 报表首页选了「全部账本/多账本」时，下钻沿用同一范围（原版 ChartViewModel.getBook() 透传）。 */
@@ -582,23 +555,22 @@ class ChartListActivity : BaseActivity() {
     // ============ 收支差视图（原版 ChartListViewModel.updateBalanceDataBy*） =============
 
     /**
-     * 收支差：把明细按日/月/年归桶（空桶补齐），画结余折线并显示收入/支出/结余三栏，
-     * 列表改成「日期 | 收入 | 支出 | 结余」的余额行（原版 ChartListActivity.updateListView）。
+     * 收支差：把明细按日/月/年归桶（空桶补齐），顶部用 Miuix 卡片展示结余、收入/支出与趋势图，
+     * 列表每行展示日期、结余、收入、支出（原版 ChartListActivity.updateListView）。
      */
     private suspend fun loadBalance() {
         val (start, end) = balanceRange()
         val rows = queryRows(start, end)
-        val details = hideEmptyGroups(DetailVisibility.filter(rows, settings.hideSystemType).filter { detail ->
+        val details = DetailVisibility.filter(rows, settings.hideSystemType).filter { detail ->
             (detail.detailType == DetailEntity.TYPE_SPEEDING ||
                 detail.detailType == DetailEntity.TYPE_INCOME) &&
                 matchFilter(detail) &&
                 (filterModel?.matches(detail) ?: true)
-        })
+        }
         currentDetails = details
         balanceRows = buildBalanceRows(details, start, end)
         balanceAdapter?.submit(balanceRows)
         bindBalanceHeader(details)
-        bindBalanceChart()
     }
 
     // ============ 逐月视图（原版 ChartListViewModel.updateDataByMonth） =============
@@ -614,11 +586,11 @@ class ChartListActivity : BaseActivity() {
         val (start, end) = everyMonthRange()
         val rows = queryRows(start, end)
         val all = DetailVisibility.filter(rows, settings.hideSystemType)
-        val details = hideEmptyGroups(all.filter { detail ->
+        val details = all.filter { detail ->
             detail.detailType == detailType &&
                 matchFilter(detail) &&
                 (filterModel?.matches(detail) ?: true)
-        })
+        }
         currentDetails = details
         monthRows = buildMonthRows(details, start, end)
         monthAdapter?.submit(monthRows)
@@ -705,9 +677,8 @@ class ChartListActivity : BaseActivity() {
     /** 逐月表头：主金额 + 「N个月平均 支出/收入 X」（原版 getEveryMonthTypeSubtitle）。 */
     private fun bindEveryMonthHeader(details: List<DetailEntity>) {
         val sum = details.sumOf { countedAmount(it) }
-        headerBinding.layoutBalance.visibility = View.GONE
-        headerBinding.layoutBalanceDay.visibility = View.GONE
-        headerBinding.balanceLineToggle.visibility = View.GONE
+        headerBinding.balanceOverview.visibility = View.GONE
+        headerBinding.cardNormal.visibility = View.VISIBLE
         headerBinding.layoutNormal.visibility = View.VISIBLE
         headerBinding.pieLayout.visibility = View.GONE
         headerBinding.tvText.text = money(sum)
@@ -895,42 +866,44 @@ class ChartListActivity : BaseActivity() {
         }
     }
 
-    private fun applyBalanceToggle() {
-        val id = if (balanceLineSi) R.id.btn_speeding_income else R.id.btn_balance
-        if (headerBinding.balanceLineToggle.checkedButtonId != id) {
-            headerBinding.balanceLineToggle.check(id)
-        }
-    }
-
-    /** 顶部三栏：收入 / 支出 / 结余 + 日均（原版 ChartListActivity.updateListView 的 balance 分支）。 */
+    /** 收支差总览：Miuix 卡片汇总 + 收入/支出胶囊 + 结余/收支趋势切换（原版 updateListView 的 balance 分支）。 */
     private fun bindBalanceHeader(details: List<DetailEntity>) {
         val income = details.filter { it.detailType == DetailEntity.TYPE_INCOME }.sumOf { countedAmount(it) }
         val expense = details.filter { it.detailType == DetailEntity.TYPE_SPEEDING }.sumOf { countedAmount(it) }
-        headerBinding.layoutBalance.visibility = View.VISIBLE
-        headerBinding.layoutBalanceDay.visibility = View.VISIBLE
-        headerBinding.balanceLineToggle.visibility = View.VISIBLE
+        val ordered = balanceRows.asReversed()
+        // 趋势图 X 轴沿用旧逻辑：日 / 月 / 年各自取桶标题。
+        val labels = ordered.map { lineLabel(bucketStart(it.start, bucketUnit())) }
+        headerBinding.balanceOverview.visibility = View.VISIBLE
+        headerBinding.cardNormal.visibility = View.GONE
         headerBinding.layoutNormal.visibility = View.GONE
         headerBinding.pieLayout.visibility = View.GONE
-
-        headerBinding.tvLeftValue.text = money(income)
-        headerBinding.tvCenterValue.text = money(expense)
-        headerBinding.tvRightValue.text = money(income - expense)
-        headerBinding.tvLeftValue2.text = avgText(income)
-        headerBinding.tvCenterValue2.text = avgText(expense)
-        headerBinding.tvRightValue2.text = avgText(income - expense)
-        headerBinding.tvDateTitle.setText(
-            when (chartType) {
-                ChartType.BALANCE_DAY -> R.string.auto_widget_time
-                ChartType.BALANCE_YEAR -> R.string.auto_widget_year
-                else -> R.string.auto_widget_month
-            }
-        )
+        headerBinding.balanceChart.visibility = View.GONE
+        headerBinding.balanceOverview.ledgerContent {
+            // 读取 Compose 状态：切换「结余 / 收支」后只重组总览卡，不重新查库。
+            val showFlow = balanceLineSi
+            ChartBalanceOverview(
+                title = chartType?.titleOf(this@ChartListActivity) ?: getString(R.string.chart_balance),
+                income = income,
+                expense = expense,
+                averageNote = avgText(income - expense),
+                hidden = settings.hideAmount,
+                redExpense = settings.amountColorRed,
+                showFlow = showFlow,
+                labels = labels,
+                balanceValues = ordered.map { it.balance },
+                incomeValues = ordered.map { it.income },
+                expenseValues = ordered.map { it.speeding },
+                emptyText = getString(R.string.chart_empty_balance_month),
+                onShowFlowChange = ::setBalanceFlow
+            )
+        }
     }
 
     /** 原版 getAvg：分母是桶的数量（日均 / 月均 / 年均）。 */
     private fun avgText(sum: Double): String {
         if (balanceRows.isEmpty()) return ""
-        val avg = money(sum / balanceRows.size)
+        // 与总览卡的大数字一致：隐藏金额时统一显示圆点占位。
+        val avg = reportMoney(sum / balanceRows.size, settings.hideAmount)
         return when (chartType) {
             ChartType.BALANCE_DAY -> getString(R.string.avg_day) + " " + avg
             ChartType.BALANCE_YEAR -> getString(R.string.avg_year) + " " + avg
@@ -938,15 +911,13 @@ class ChartListActivity : BaseActivity() {
         }
     }
 
-    /** 折线：结余单线，或「收支」模式下支出/收入双线（原版 getLineChartData）。 */
-    private fun bindBalanceChart() {
-        val ordered = balanceRows.asReversed()
-        val series = if (balanceLineSi) {
-            listOf(flowSeries(true, ordered.map { it.speeding }), flowSeries(false, ordered.map { it.income }))
-        } else {
-            listOf(TrendSeries(getString(R.string.balance), ordered.map { it.balance }, Color(getColor(R.color.line_chart_blue))))
+    /** 切换「结余 / 收支」趋势并持久化（原版 AppConfig 键 balance_line_si）。 */
+    private fun setBalanceFlow(showFlow: Boolean) {
+        if (showFlow == balanceLineSi) return
+        balanceLineSi = showFlow
+        lifecycleScope.launch {
+            db.appConfigDao().put(AppConfigEntity(PREF_BALANCE_LINE_SI, showFlow.toString()))
         }
-        bindTrend(ordered.map { lineLabel(bucketStart(it.start, bucketUnit())) }, series)
     }
 
     private fun lineLabel(time: Long): String {
@@ -1206,10 +1177,9 @@ class ChartListActivity : BaseActivity() {
             DetailEntity.TYPE_SPEEDING -> expense
             else -> income - expense
         }
-        // 从收支差切回普通报表时把三栏/折线收起来（原版非 balance 分支的 visibility）
-        headerBinding.layoutBalance.visibility = View.GONE
-        headerBinding.layoutBalanceDay.visibility = View.GONE
-        headerBinding.balanceLineToggle.visibility = View.GONE
+        // 从收支差切回普通报表时收起总览卡，恢复环图卡片。
+        headerBinding.balanceOverview.visibility = View.GONE
+        headerBinding.cardNormal.visibility = View.VISIBLE
         headerBinding.balanceChart.visibility = View.GONE
         headerBinding.layoutNormal.visibility = View.VISIBLE
         headerBinding.pieLayout.visibility = View.VISIBLE
@@ -1340,8 +1310,6 @@ class ChartListActivity : BaseActivity() {
 
         /** 日期栏首次提示（原版 AppConfig 键 tip_date_select_bottom_layout2，明细页同 key）。 */
         private const val KEY_DATE_TIP = "tip_date_select_bottom_layout2"
-        private const val FLAG_HIDE_TAG_NONE = "hide_tag_none"
-        private const val FLAG_HIDE_SHOP_NONE = "hide_shop_none"
 
         /** 收支差折线画「收支」还是「结余」（原版 AppConfig 键 balance_line_si，默认 false=结余）。 */
         private const val PREF_BALANCE_LINE_SI = "balance_line_si"

@@ -2,7 +2,9 @@ package com.oentap.ledger.chart
 
 import android.view.LayoutInflater
 import android.view.ViewGroup
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
+import com.oentap.ledger.R
 import com.oentap.ledger.data.entity.DetailEntity
 import com.oentap.ledger.databinding.ChartListBalanceDayItemBinding
 import com.oentap.ledger.detail.DetailFormat
@@ -31,8 +33,8 @@ data class ChartBalanceRow(
 /**
  * 收支差列表适配器（原版 ChartListAdapter 的 TYPE_BALANCE 分支）。
  *
- * 列顺序与原版 chart_list_balance_day_item 一致：日期 | 收入 | 支出 | 结余；
- * 金额颜色按收支方向取，跟随设置里的「红涨绿跌」偏好（DetailFormat.amountColor）。
+ * 行布局为两行卡片：第一行日期 + 结余大数字，第二行收入 / 支出；
+ * 收入/支出金额颜色跟随设置里的「红涨绿跌」偏好（DetailFormat.amountColor），结余用报表结余蓝。
  */
 class ChartBalanceAdapter(
     private val format: (Double) -> String,
@@ -65,13 +67,14 @@ class ChartBalanceAdapter(
         holder.binding.tvIncome.text = format(row.income)
         holder.binding.tvSpeeding.text = format(row.speeding)
         holder.binding.tvBalance.text = format(row.balance)
-        // 原版 doBindViewHolder：tvSpeeding 用支出色、tvIncome 用收入色，结余保持默认色
+        // 收入用收入色、支出用支出色；结余与报表首页的结余趋势保持同一个蓝色。
         holder.binding.tvIncome.setTextColor(
             DetailFormat.amountColor(context, DetailEntity.TYPE_INCOME, 0, false)
         )
         holder.binding.tvSpeeding.setTextColor(
             DetailFormat.amountColor(context, DetailEntity.TYPE_SPEEDING, 0, false)
         )
+        holder.binding.tvBalance.setTextColor(ContextCompat.getColor(context, R.color.line_chart_blue))
         holder.itemView.setOnClickListener { onItemClick(row) }
     }
 

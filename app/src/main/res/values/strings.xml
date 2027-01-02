@@ -797,6 +797,8 @@ Documents/一点记/数据备份
     <string name="chart_detail_empty_tip_shop">这个商家下还没有账单</string>
     <string name="chart_detail_empty_tip_tag">这个标签下还没有账单</string>
     <string name="chart_empty_balance_month">暂无结余数据</string>
+    <string name="chart_balance_trend">结余趋势</string>
+    <string name="chart_flow_trend">收支趋势</string>
     <string name="chart_empty_income_month">暂无收入数据</string>
     <string name="chart_empty_speeding_month">暂无支出数据</string>
     <string name="chart_income">收入报表</string>
