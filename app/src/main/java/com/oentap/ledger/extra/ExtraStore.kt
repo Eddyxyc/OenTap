@@ -1,6 +1,8 @@
 package com.oentap.ledger.extra
 
+import com.oentap.ledger.account.AccountCredit
 import com.oentap.ledger.account.AccountRepository
+import com.oentap.ledger.account.AccountTypes
 import com.oentap.ledger.data.AppDatabase
 import com.oentap.ledger.data.entity.AccountEntity
 import com.oentap.ledger.data.entity.ConfigEntity
@@ -35,7 +37,11 @@ class ExtraAccountStore(private val db: AppDatabase) {
     /** 账户 + 余额；余额与缓存不一致时顺手写回账户表。 */
     suspend fun rows(accounts: List<AccountEntity>, details: List<DetailEntity>): List<ExtraAccountRow> =
         accounts.map { account ->
-            val balance = AccountRepository.balanceOf(account.id, details)
+            val detailBalance = AccountRepository.balanceOf(account.id, details)
+            val installment = if (AccountTypes.isCredit(account.type)) {
+                AccountCredit.installmentRemaining(account, db.cycleDao().listByAccount(account.id))
+            } else 0.0
+            val balance = AccountCredit.balanceWithInstallments(account, detailBalance, installment)
             if (account.balance != balance) repository.updateBalance(account.id, balance)
             ExtraAccountRow(account, balance)
         }

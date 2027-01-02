@@ -250,8 +250,17 @@ class AccountFragment : XxFragment<AccountFragmentBinding>() {
         val book = repository.book(bookId)
         val allAccounts = repository.accounts()
         val accounts = allAccounts.filter { it.belongsToBook(bookId) }
+        // balances() 已按信用账户扣除未入账分期（总欠款口径）。
         val balances = repository.balances()
         val creditIds = accounts.filter { AccountTypes.isCredit(it.type) }.map { it.id }.toSet()
+        val installments = HashMap<Long, Double>()
+        allAccounts.forEach { account ->
+            if (AccountTypes.isCredit(account.type)) {
+                installments[account.id] = AccountCredit.installmentRemaining(
+                    account, database.cycleDao().listByAccount(account.id)
+                )
+            }
+        }
         val (rows, newSummary) = withContext(Dispatchers.Default) {
             val details = repository.accountExtras(creditIds.isNotEmpty())
             val creditDetails = creditIds.associateWith { mutableListOf<DetailEntity>() }
@@ -265,9 +274,12 @@ class AccountFragment : XxFragment<AccountFragmentBinding>() {
                     repository.updateBalance(account.id, balance)
                 }
                 val related = creditDetails[account.id]
+                val detailBalance = if (AccountTypes.isCredit(account.type)) {
+                    AccountRepository.round(balance + (installments[account.id] ?: 0.0))
+                } else balance
                 val sumRepay = if (related != null) {
                     refreshCreditFeeMark(db, account, related)
-                    AccountCredit.outstanding(account, balance, related).amount
+                    AccountCredit.outstanding(account, detailBalance, related).amount
                 } else {
                     account.showCreditFeeMark = false
                     0.0
@@ -278,20 +290,11 @@ class AccountFragment : XxFragment<AccountFragmentBinding>() {
         }
         // 原版 AccountDetailViewModel.g() case0：加载账户后先 entity.i() 算共享额度并缓存到表。
         if (creditIds.isNotEmpty()) {
-            // 原版 i() 累加成员 balanceCurrency（含未入账分期扣减），这里先把分期算出来。
-            val installments = HashMap<Long, Double>()
-            allAccounts.forEach { account ->
-                if (!AccountTypes.isCredit(account.type)) return@forEach
-                installments[account.id] = AccountCredit.installmentRemaining(
-                    account,
-                    database.cycleDao().listByAccount(account.id)
-                )
-            }
             rows.forEach { row ->
                 if (!AccountTypes.isCredit(row.account.type)) return@forEach
+                // balances() 已是扣除未入账分期后的总余额，共享额度直接累加，不能再减一次。
                 val maxLimit = AccountCredit.maxLimit(row.account, allAccounts) { member ->
-                    val raw = balances[member.id] ?: 0.0
-                    raw - (installments[member.id] ?: 0.0)
+                    balances[member.id] ?: 0.0
                 }
                 if (row.account.maxLimit != maxLimit) {
                     repository.updateMaxLimit(row.account.id, maxLimit)

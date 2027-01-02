@@ -1,5 +1,7 @@
 package com.oentap.ledger.data.repo
 
+import com.oentap.ledger.account.AccountCredit
+import com.oentap.ledger.account.AccountTypes
 import com.oentap.ledger.core.util.DateUtils
 import com.oentap.ledger.data.AppDatabase
 import com.oentap.ledger.appwidget.AppWidgetRefresher
@@ -158,8 +160,14 @@ class LedgerRepository(private val db: AppDatabase) {
                 DetailEntity.TYPE_SYSTEM -> if (d.accountId == accountId) balance += d.accountAmount
             }
         }
-        if (account.balance != balance) {
-            db.accountDao().updateBalance(accountId, balance)
+        val installment = if (AccountTypes.isCredit(account.type)) {
+            AccountCredit.installmentRemaining(account, db.cycleDao().listByAccount(accountId))
+        } else 0.0
+        val totalBalance = AccountCredit.balanceWithInstallments(account, balance, installment)
+        if (account.balance != totalBalance || account.balanceCurrency != totalBalance || account.installment != installment) {
+            db.accountDao().update(
+                account.copy(balance = totalBalance, balanceCurrency = totalBalance, installment = installment)
+            )
         }
     }
 }

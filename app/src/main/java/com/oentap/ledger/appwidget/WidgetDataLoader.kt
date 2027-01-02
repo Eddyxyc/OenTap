@@ -1,7 +1,9 @@
 package com.oentap.ledger.appwidget
 
 import android.content.Context
+import com.oentap.ledger.account.AccountCredit
 import com.oentap.ledger.account.AccountRepository
+import com.oentap.ledger.account.AccountTypes
 import com.oentap.ledger.core.Settings
 import com.oentap.ledger.core.util.AmountUtils
 import com.oentap.ledger.core.util.DateUtils
@@ -291,7 +293,11 @@ object WidgetDataLoader {
             var debt = 0.0
             accounts.forEach { account ->
                 if (!netAccountIds.contains(account.id)) return@forEach
-                val balance = AccountRepository.balanceOf(account.id, allDetails)
+                val detailBalance = AccountRepository.balanceOf(account.id, allDetails)
+                val installment = if (AccountTypes.isCredit(account.type)) {
+                    AccountCredit.installmentRemaining(account, db.cycleDao().listByAccount(account.id))
+                } else 0.0
+                val balance = AccountCredit.balanceWithInstallments(account, detailBalance, installment)
                 when (account.type) {
                     AccountEntity.TYPE_CREDIT -> debt += -balance
                     AccountEntity.TYPE_BORROW ->

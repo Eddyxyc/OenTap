@@ -143,7 +143,7 @@ class AccountDetailActivity : GlassViewActivity() {
         }
         account = entity
         val all = repository.allDetails()
-        balance = AccountRepository.balanceOf(accountId, all)
+        val detailBalance = AccountRepository.balanceOf(accountId, all)
         val sums = repository.monthSums(accountId, all)
         monthIncome = sums.first
         monthExpense = sums.second
@@ -174,7 +174,10 @@ class AccountDetailActivity : GlassViewActivity() {
             installment = installments[entity.id]
                 ?: AccountCredit.installmentRemaining(entity, cycleDao.listByAccount(entity.id))
             entity.installment = installment
-            sumRepay = AccountCredit.outstanding(entity, balance, all).amount
+            // 信用账户余额统一为总欠款：明细余额再扣除未入账分期（小星 balanceCurrency 口径）。
+            // 「剩余应还」仍用明细余额计算，避免把未出账分期算进本期账单。
+            balance = AccountCredit.balanceWithInstallments(entity, detailBalance, installment)
+            sumRepay = AccountCredit.outstanding(entity, detailBalance, all).amount
             creditFeeInfo = AccountCredit.creditFeeInfo(
                 this,
                 entity,
@@ -182,6 +185,7 @@ class AccountDetailActivity : GlassViewActivity() {
                 ExtraCreditFeeStore.load(AppDatabase.get(this), entity.id)
             )
         } else {
+            balance = detailBalance
             installment = 0.0
             sumRepay = 0.0
             creditFeeInfo = null

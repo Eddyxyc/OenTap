@@ -134,6 +134,13 @@ data class CreditOutstanding(
 /** 信用账户的账单日/还款日/可用额度辅助（对应原版 AccountEntity.g()/i()/j()/s()）。 */
 object AccountCredit {
 
+    /**
+     * 信用账户总欠款 = 明细余额 - 未入账分期，对应小星 AccountDetailViewModel 里
+     * `balanceCurrency = 明细合计 - 分期`；其他账户直接返回明细余额。
+     */
+    fun balanceWithInstallments(account: AccountEntity, detailBalance: Double, installment: Double): Double =
+        if (AccountTypes.isCredit(account.type)) AccountRepository.round(detailBalance - installment) else detailBalance
+
     /** 可用额度 = 共享额度（maxLimit）+ 余额（余额为负表示欠款）。 */
     fun available(account: AccountEntity, balance: Double): Double {
         val quota = if (account.maxLimit > 0.0) account.maxLimit else account.limit
@@ -335,6 +342,9 @@ object AccountCredit {
      * 本期待还金额，对应原版 `entity/AccountEntity.java:257-325 j()`：
      * 账单周期内（含转账/借入/退款/账单分期）按余额方向折算，最后
      * `max(round(-余额 - 支出 + 退款), 0)`。
+     *
+     * 传入的 [balance] 是明细余额（不含未入账分期的当前欠款），不要传 [balanceWithInstallments] 的总欠款，
+     * 否则本期待还会把未出账分期也算进去。
      */
     fun outstanding(
         account: AccountEntity,

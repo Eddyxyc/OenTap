@@ -104,7 +104,11 @@ class AccountDetailCheckActivity : GlassPage() {
             renderer.accountNames = repository.accounts().associate { it.id to it.name }
             account = entity
             details = rows
-            balance = AccountRepository.balanceOf(accountId, rows)
+            val detailBalance = AccountRepository.balanceOf(accountId, rows)
+            val installment = if (AccountTypes.isCredit(entity.type)) {
+                AccountCredit.installmentRemaining(entity, database.cycleDao().listByAccount(accountId))
+            } else 0.0
+            balance = AccountCredit.balanceWithInstallments(entity, detailBalance, installment)
             val checked = rows.count(ExtraReconciliation::isChecked)
             counts = listOf(rows.size - checked, checked, rows.size)
             showFilteredRows()

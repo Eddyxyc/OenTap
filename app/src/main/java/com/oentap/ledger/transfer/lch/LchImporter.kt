@@ -4,7 +4,9 @@ import android.content.Context
 import androidx.room.withTransaction
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import com.oentap.ledger.account.AccountCredit
 import com.oentap.ledger.account.AccountRepository
+import com.oentap.ledger.account.AccountTypes
 import com.oentap.ledger.auto.data.AutoSettings
 import com.oentap.ledger.auto.parser.AutoDraftModel
 import com.oentap.ledger.core.Settings
@@ -258,7 +260,12 @@ internal class LchImporter(
                     val oldAccount = lookup("AccountEntity", oldAccountId)
                     entity.books = if (oldAccountId in globalAccountIds) emptyList()
                     else accountBooks[id].orEmpty().toList()
-                    val balance = AccountRepository.balanceOf(id, byAccount[id].orEmpty())
+                    val detailBalance = AccountRepository.balanceOf(id, byAccount[id].orEmpty())
+                    val installment = if (AccountTypes.isCredit(entity.type)) {
+                        AccountCredit.installmentRemaining(entity, db.cycleDao().listByAccount(id))
+                    } else 0.0
+                    val balance = AccountCredit.balanceWithInstallments(entity, detailBalance, installment)
+                    entity.installment = installment
                     entity.balance = balance
                     entity.balanceCurrency = balance
                     val oldShare = oldAccount?.long("shareId") ?: 0L

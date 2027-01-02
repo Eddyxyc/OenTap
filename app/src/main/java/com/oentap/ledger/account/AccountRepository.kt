@@ -64,13 +64,24 @@ class AccountRepository(private val db: AppDatabase) {
         return result
     }
 
-    /** 每笔只汇总一次，保留原来的账本、时间顺序，全部累加后再舍入。 */
+    /**
+     * 每笔只汇总一次，保留原来的账本、时间顺序，全部累加后再舍入。
+     * 信用账户会再扣除未入账分期，得到与「总欠款」一致的总余额（小星 balanceCurrency 口径）；
+     * 需要当前欠款时用 [AccountCredit.outstanding] 并传明细余额。
+     */
     suspend fun balances(): Map<Long, Double> = withContext(Dispatchers.Default) {
         val totals = mutableMapOf<Long, Double>()
         activeBookIds().forEach { id ->
             accumulateBalances(totals, db.detailDao().balanceEntries(id))
         }
-        totals.mapValues { round(it.value) }
+        val installments = db.accountDao().all()
+            .filter { AccountTypes.isCredit(it.type) }
+            .associate { account ->
+                account.id to AccountCredit.installmentRemaining(account, db.cycleDao().listByAccount(account.id))
+            }
+        totals.mapValues { (id, value) ->
+            round(value - (installments[id] ?: 0.0))
+        }
     }
 
     suspend fun accountExtras(includeCredit: Boolean): List<DetailEntity> {
@@ -130,10 +141,17 @@ class AccountRepository(private val db: AppDatabase) {
         db.accountDao().update(account.copy(maxLimit = value))
     }
 
-    /** 重算并写回某账户余额。 */
+    /** 重算并写回某账户余额；信用账户按「明细余额 - 未入账分期」写入总欠款。 */
     suspend fun recomputeBalance(accountId: Long, all: List<DetailEntity>? = null): Double {
-        val balance = balanceOf(accountId, all ?: allDetails())
-        updateBalance(accountId, balance)
+        val detailBalance = balanceOf(accountId, all ?: allDetails())
+        val account = db.accountDao().find(accountId) ?: return detailBalance
+        val installment = if (AccountTypes.isCredit(account.type)) {
+            AccountCredit.installmentRemaining(account, db.cycleDao().listByAccount(accountId))
+        } else 0.0
+        val balance = AccountCredit.balanceWithInstallments(account, detailBalance, installment)
+        if (account.balance != balance || account.balanceCurrency != balance || account.installment != installment) {
+            db.accountDao().update(account.copy(balance = balance, balanceCurrency = balance, installment = installment))
+        }
         return balance
     }
 

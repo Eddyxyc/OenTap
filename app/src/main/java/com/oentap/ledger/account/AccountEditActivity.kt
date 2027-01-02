@@ -524,7 +524,7 @@ class AccountEditActivity : XxSettingActivity() {
             val bookId = resolveBookId()
             // 「适用账本」落实体字段（原版 AccountEntity.books），小组件净资产等按它过滤
             account.books = selectedBooks.toList()
-            val currentBalance = if (isCreate) 0.0 else AccountRepository.balanceOf(account.id, repository.allDetails())
+            val currentBalance = if (isCreate) 0.0 else repository.recomputeBalance(account.id)
             val delta = AccountRepository.round(newBalance - currentBalance)
             if (isCreate) {
                 account.balance = 0.0

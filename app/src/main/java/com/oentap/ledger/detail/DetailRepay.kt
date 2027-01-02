@@ -48,12 +48,14 @@ object DetailRepay {
             val cycle = AccountCredit.cycle(account, today, considerRepayMark = true)
             // 原版 DetailCalendarViewModel: h(Calendar.getInstance(), false).c 才加入 mAccountMap
             if (!cycle.notStarted) return@forEach
-            val balance = AccountRepository.balanceOf(account.id, details)
-            val amount = AccountCredit.outstanding(account, balance, details, today).amount
+            val detailBalance = AccountRepository.balanceOf(account.id, details)
+            val installment = AccountCredit.installmentRemaining(account, cycles)
+            val balance = AccountCredit.balanceWithInstallments(account, detailBalance, installment)
+            val amount = AccountCredit.outstanding(account, detailBalance, details, today).amount
             val prepared = account.copy(
                 balance = balance,
                 balanceCurrency = balance,
-                installment = AccountCredit.installmentRemaining(account, cycles),
+                installment = installment,
                 maxLimit = AccountCredit.maxLimit(account, accounts) { member ->
                     val memberBalance = AccountRepository.balanceOf(member.id, details)
                     val memberInstallment = AccountCredit.installmentRemaining(
